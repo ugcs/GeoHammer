@@ -64,7 +64,7 @@ sha256() {
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 HOME_DIR="$work_dir/$PLATFORM"
-PBS_ARCHIVE="cpython-${CPYTHON_VERSION}+${PBS_RELEASE}-${PBS_TRIPLE}-install_only.tar.gz"
+PBS_ARCHIVE="cpython-${CPYTHON_VERSION}+${PBS_RELEASE}-${PBS_TRIPLE}-install_only_stripped.tar.gz"
 
 step "Downloading $PBS_ARCHIVE"
 curl -fsSL -o "$work_dir/$PBS_ARCHIVE" "$RELEASE_URL/${PBS_ARCHIVE//+/%2B}"

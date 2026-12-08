@@ -1,0 +1,38 @@
+name: Bundled Python archives
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'assembly/build-python-archive.sh'
+      - '.github/workflows/python-archives.yml'
+jobs:
+  Build-Python-Archive:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macos-aarch64
+          - os: ubuntu-22.04
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@v4
+      # Jep is built against the JNI headers of the JDK
+      - name: Set JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'liberica'
+      - name: Build the archive
+        shell: bash
+        run: assembly/build-python-archive.sh
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-${{ matrix.platform }}
+          path: assembly/dist/${{ matrix.platform }}.zip
+          if-no-files-found: error

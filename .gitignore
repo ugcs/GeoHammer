@@ -15,3 +15,6 @@ target/
 # Claude Code (shared commands/skills are committed)
 .claude/settings.local.json
 .claude/worktrees/
+
+# Bundled Python archives built by assembly/build-python-archive.sh
+/assembly/dist/

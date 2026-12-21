@@ -1,6 +1,7 @@
 package com.ugcs.geohammer.service.script;
 
 import ch.randelshofer.fastdoubleparser.JavaDoubleParser;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.ugcs.geohammer.format.GeoData;
 import com.ugcs.geohammer.format.SgyFile;
@@ -41,6 +42,7 @@ public record ScriptParameter(
     }
 
     // semantic columns and the original path take their value from each processed file
+    @JsonIgnore
     public boolean isDerivedFromFile() {
         return semantic != null || type == ParameterType.ORIGINAL_PATH;
     }

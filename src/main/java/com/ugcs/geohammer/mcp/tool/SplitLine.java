@@ -2,19 +2,17 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.TraceTransform;
 
 public class SplitLine extends McpTool {
 
-    private final TraceTransform traceTransform;
+    private final Api api;
 
-    public SplitLine(Model model, TraceTransform traceTransform) {
-        super(model);
-        this.traceTransform = traceTransform;
+    public SplitLine(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -24,12 +22,14 @@ public class SplitLine extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Split (cut) a survey line into two at the given point index; "
-                + "the point becomes the start of a new line. Supports undo.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
-        addProperty(schema, "index", "integer", "Point index where the line is cut.");
-        schema.withArrayProperty("required").add("index");
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Split (cut) a survey line into two at the given value index; the value becomes the start of a "
+                + "new line. Supports undo. Returns the summary of the file after the change, the same as "
+                + "{{get_file_summary}}; see the resulting lines with {{list_lines}}.");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
+        McpAssemblers.addProperty(schema, "value_index", "integer", "Value index where the line is cut.");
+        McpAssemblers.addRequired(schema, "value_index");
         tool.set("inputSchema", schema);
         return tool;
     }
@@ -41,19 +41,9 @@ public class SplitLine extends McpTool {
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        int index = args.path("index").asInt(-1);
-        SgyFile dataFile = resolveFile(fileName);
-        if (index < 0 || index >= dataFile.numTraces()) {
-            throw new IllegalArgumentException("Point index out of bounds: " + index
-                    + ", file has " + dataFile.numTraces() + " points");
-        }
-        if (traceTransform.isStartOfLine(dataFile, index)) {
-            throw new IllegalArgumentException("Point " + index + " is already a start of a line");
-        }
-        return text(inFxThread(() -> {
-            traceTransform.splitLine(dataFile, index);
-            return "Split line at point " + index;
-        }));
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        int valueIndex = McpAssemblers.requireInt(args, "value_index");
+        file.splitLine(valueIndex);
+        return McpAssemblers.text(McpAssemblers.fileSummary(file.getSummary()));
     }
 }

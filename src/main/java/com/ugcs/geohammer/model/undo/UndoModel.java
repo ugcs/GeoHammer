@@ -76,20 +76,6 @@ public class UndoModel {
         return frames.peekFirst();
     }
 
-    // top frame if it was pushed after the given frame, which is then still below it;
-    // null if nothing was pushed since or the given frame was removed from the stack
-    public synchronized @Nullable UndoFrame peekPushedAfter(@Nullable UndoFrame frame) {
-        UndoFrame top = frames.peekFirst();
-        if (top == null || top == frame) {
-            return null;
-        }
-        return frame == null || frames.contains(frame) ? top : null;
-    }
-
-    public synchronized boolean contains(UndoFrame frame) {
-        return frames.contains(frame);
-    }
-
     // files of the frame; snapshots of closed files are removed from frames under the same monitor
     public synchronized List<SgyFile> getFiles(UndoFrame frame) {
         Check.notNull(frame);
@@ -103,11 +89,20 @@ public class UndoModel {
         return files;
     }
 
-    public void undo() {
+    public boolean undo() {
         UndoFrame frame = peek();
-        if (frame != null) {
-            undo(frame);
+        if (frame == null) {
+            return false;
         }
+        return undo(frame);
+    }
+
+    // undoes the top frame only if it was made by the origin
+    public boolean undo(String origin) {
+        Check.notNull(origin);
+
+        UndoFrame frame = peek();
+        return frame != null && origin.equals(frame.getOrigin()) && undo(frame);
     }
 
     // undoes the frame only if it is still on top of the stack

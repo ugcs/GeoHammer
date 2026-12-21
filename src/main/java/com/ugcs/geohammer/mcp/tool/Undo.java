@@ -1,23 +1,21 @@
 package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.undo.UndoFrame;
-import com.ugcs.geohammer.model.undo.UndoModel;
 
 import java.util.List;
 
 public class Undo extends McpTool {
 
-    private final UndoModel undoModel;
+    private final Api api;
 
-    public Undo(Model model, UndoModel undoModel) {
-        super(model);
-        this.undoModel = undoModel;
+    public Undo(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -27,21 +25,23 @@ public class Undo extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Undo the last data modification made by this client. "
+        ObjectNode tool = McpAssemblers.descriptor(getName(), "Undo the last data modification made by this client. "
+                + "Returns the summaries of the restored files, the same as their entries in {{list_files}}. "
                 + "A client can undo only its own modifications, newest first: call it again to undo "
-                + "earlier ones. The undo is rejected and nothing is changed if a later modification "
-                + "by another client or in the app follows it in the GeoHammer undo history, since undoing "
-                + "it would revert that modification too. The history keeps only recent modifications "
-                + "and is lost when the client reconnects or GeoHammer restarts. "
-                + "Undoable tools: {{write_series}}, {{create_series}}, {{remove_series}}, {{import_csv}}, "
-                + "{{cut_to_lines}}, {{split_line}}, "
-                + "{{merge_lines}}, {{delete_line}}, {{crop_by_region}}, {{crop_gpr_samples}}, "
+                + "earlier ones. The undo is rejected and nothing is changed if the last modification "
+                + "in the GeoHammer undo history was made by another client or in the app, on any file. "
+                + "The history keeps only recent modifications and is lost when the client reconnects "
+                + "or GeoHammer restarts. "
+                + "Undoable tools: {{set_series_values}}, {{create_series}}, {{remove_series}}, {{import_csv}}, "
+                + "{{crop_to_ranges}}, {{split_line}}, "
+                + "{{merge_line_with_next}}, {{remove_line}}, {{crop_to_polygon}}, {{crop_gpr_samples}}, "
                 + "{{remove_gpr_background}}, {{run_script}} (scripts that modify the file). "
-                + "{{apply_filter}}, {{place_marks}}, {{clear_marks}} and {{run_gridding}} do NOT push an "
+                + "{{filter_series}}, {{add_marks}}, {{remove_marks}}, {{build_grid}} and {{set_grid_filter}} "
+                + "do NOT push an "
                 + "undo step, so calling {{undo}} after a filter reverts this client's modification made "
                 + "before the filter (for example a preceding cut) and leaves the filtered series in place. "
                 + "Reverse a filter with {{remove_series}} instead.");
-        tool.set("inputSchema", objectSchema());
+        tool.set("inputSchema", McpAssemblers.objectSchema());
         return tool;
     }
 
@@ -50,33 +50,23 @@ public class Undo extends McpTool {
         return true;
     }
 
+    // files of the last modification if the session made it
     @Override
-    public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        UndoFrame frame = session.peekUndoFrame(undoModel);
-        if (frame == null) {
-            return text("Nothing to undo: this client has no modifications that can be undone");
-        }
-        // files are locked for the frame found in getFilesToLock,
-        // a concurrent call of the same client may have pushed another one since
-        for (SgyFile file : undoModel.getFiles(frame)) {
-            if (!file.isLockedByCurrentThread()) {
-                throw new IllegalArgumentException("Nothing undone: the last modification of this client "
-                        + "changed while waiting for its files, call undo again");
-            }
-        }
-        return text(inFxThread(() -> {
-            if (!undoModel.undo(frame)) {
-                throw new IllegalArgumentException("Nothing undone: the last modification of this client "
-                        + "is followed by a modification of another client or in the app");
-            }
-            return "Undone the last modification of this client";
-        }));
+    protected List<String> getFilesToLock(McpSession session, JsonNode args) {
+        return api.listUndoFiles(session.getId());
     }
 
-    // files of the last modification of the session
     @Override
-    protected List<SgyFile> getFilesToLock(McpSession session, JsonNode args) {
-        UndoFrame frame = session.peekUndoFrame(undoModel);
-        return frame != null ? undoModel.getFiles(frame) : List.of();
+    public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
+        List<String> paths = api.undo(session.getId());
+        if (paths.isEmpty()) {
+            throw new IllegalArgumentException("Nothing undone: the GeoHammer undo history is empty "
+                    + "or its last modification was not made by this client");
+        }
+        ArrayNode result = McpAssemblers.newArrayNode();
+        for (String path : paths) {
+            result.add(McpAssemblers.fileSummary(api.getFile(path).getSummary()));
+        }
+        return McpAssemblers.text(result);
     }
 }

@@ -3,10 +3,12 @@ package com.ugcs.geohammer.model;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.ugcs.geohammer.AppContext;
@@ -158,11 +160,19 @@ public class Model implements InitializingBean {
             if (chart instanceof SensorLineChart csvChart) {
                 SgyFile file = csvChart.getFile();
                 auxElements.addAll(file.getAuxElements());
-                file.getAuxElements().forEach(element -> {
-                    if (element instanceof FoundPlace foundPlace) {
-                        chart.addFlag(foundPlace);
-                    }
-                });
+
+				Set<FoundPlace> fileMarks = new HashSet<>();
+				for (BaseObject element : file.getAuxElements()) {
+					if (element instanceof FoundPlace mark) {
+						fileMarks.add(mark);
+						chart.addFlag(mark);
+					}
+				}
+				for (FoundPlace mark : chart.getFlags()) {
+					if (!fileMarks.contains(mark)) {
+						chart.removeFlag(mark);
+					}
+				}
             }
         }
 	}

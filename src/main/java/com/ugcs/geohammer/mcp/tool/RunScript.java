@@ -3,30 +3,27 @@ package com.ugcs.geohammer.mcp.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ugcs.geohammer.format.SgyFile;
-import com.ugcs.geohammer.format.csv.CsvFile;
 import com.ugcs.geohammer.mcp.McpCall;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.script.ScriptCoordinator;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptParameter;
-import com.ugcs.geohammer.service.script.ScriptPaths;
-import com.ugcs.geohammer.service.script.ScriptRunListener;
-import com.ugcs.geohammer.service.script.ScriptValidationException;
-import com.ugcs.geohammer.util.Nulls;
+import com.ugcs.geohammer.service.script.ScriptRunner;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.loader.ScriptPaths;
+import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
+import com.ugcs.geohammer.service.script.model.ScriptValidationException;
 import com.ugcs.geohammer.util.Templates;
-import org.jspecify.annotations.Nullable;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.TimeoutException;
 
 public class RunScript extends ScriptTool {
 
@@ -35,14 +32,12 @@ public class RunScript extends ScriptTool {
 
     private static final int MAX_SCRIPT_OUTPUT_CHARS = 20000;
 
-    private static final int MAX_PROGRESS_LINE_CHARS = 200;
-
-    private final ScriptCoordinator scriptCoordinator;
+    private final ScriptRunner scriptRunner;
 
     public RunScript(Model model, ScriptMetadataLoader scriptMetadataLoader,
-                     ScriptPaths scriptPaths, ScriptCoordinator scriptCoordinator) {
+                     ScriptPaths scriptPaths, ScriptRunner scriptRunner) {
         super(model, scriptMetadataLoader, scriptPaths);
-        this.scriptCoordinator = scriptCoordinator;
+        this.scriptRunner = scriptRunner;
     }
 
     @Override
@@ -107,108 +102,58 @@ public class RunScript extends ScriptTool {
             }
         }
         for (ScriptParameter parameter : metadata.parameters()) {
-            // same metadata check as the Scripts panel
-            parameter.validate();
             if (!parameter.isVisible() && params.containsKey(parameter.name())) {
                 throw new IllegalArgumentException("Parameter '" + parameter.name()
                         + "' is set by GeoHammer and cannot be passed");
             }
         }
+        SgyFile dataFile = resolveFile(fileName);
+        if (!metadata.appliesTo(dataFile)) {
+            throw new IllegalArgumentException("Script does not apply to this file: it supports templates "
+                    + metadata.templates() + ", the file's template is " + Templates.getTemplateName(dataFile));
+        }
+
         try {
-            metadata.validateRequiredParameters(params);
+            metadata.validateParameters(params);
         } catch (ScriptValidationException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
 
-        SgyFile dataFile = resolveFile(fileName);
-        String template = Templates.getTemplateName(dataFile);
-        if (!appliesTo(metadata, dataFile, template)) {
-            throw new IllegalArgumentException("Script does not apply to this file: it supports "
-                    + "templates " + metadata.templates() + ", the file's template is " + template);
-        }
+        CompletableFuture<String> future = scriptRunner.submit(List.of(dataFile), metadata, params);
+        call.onCancel(() -> future.cancel(true));
 
-        if (scriptCoordinator.isExecuting(dataFile)) {
-            throw new IllegalStateException(alreadyRunning(dataFile));
-        }
-
-        Run run = new Run();
-        Future<Void> future = scriptCoordinator.submit(List.of(dataFile), metadata, params,
-                run::appendOutput, run);
-        call.onCancel(() -> run.cancel(future));
-
-        // the file stays locked until the run finishes, also when it is cancelled
         long startTime = System.nanoTime();
+        String output = null;
         try {
-            while (!run.awaitFinish(PROGRESS_INTERVAL_SECONDS)) {
-                // a run cancelled in the app before it started never finishes
-                if (future.isCancelled()) {
-                    run.cancel(future);
+            while (output == null) {
+                try {
+                    output = future.get(PROGRESS_INTERVAL_SECONDS, TimeUnit.SECONDS);
+                } catch (TimeoutException e) {
+                    Duration elapsed = Duration.ofNanos(System.nanoTime() - startTime);
+                    call.reportProgress(elapsed.toSeconds(), progressMessage(elapsed));
                 }
-                Duration elapsed = Duration.ofNanos(System.nanoTime() - startTime);
-                call.reportProgress(elapsed.toSeconds(), progressMessage(elapsed, run.lastLine));
             }
         } catch (InterruptedException e) {
-            run.cancel(future);
+            future.cancel(true);
+            throw e;
+        } catch (CancellationException e) {
+            throw new IllegalStateException("Script run was cancelled");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof ScriptExecutionException scriptError) {
+                throw new IllegalStateException("Script failed: " + scriptError.getMessage()
+                        + outputTail(scriptError.getOutput()));
+            }
             throw e;
         }
-
-        String outputTail = outputTail(run.output);
-        // a result applied before the cancellation took effect is kept
-        if (run.succeeded.get()) {
-            return text("Script completed" + outputTail);
-        }
-        if (future.isCancelled()) {
-            throw new IllegalStateException("Script run was cancelled" + outputTail);
-        }
-        String error = run.error.get();
-        if (error != null) {
-            throw new IllegalStateException(error + outputTail);
-        }
-        // the coordinator skips a file with a running script
-        throw new IllegalStateException(alreadyRunning(dataFile));
+        return text("Script completed" + outputTail(output));
     }
 
-    private String alreadyRunning(SgyFile file) {
-        ScriptMetadata running = scriptCoordinator.getExecutingScriptMetadata(file);
-        return "Another script" + (running != null ? " (" + running.filename() + ")" : "")
-                + " is running on this file; run again when it finishes";
+    private static String progressMessage(Duration elapsed) {
+        return "Running for " + elapsed.toMinutes() + " min " + elapsed.toSecondsPart() + " s";
     }
 
-    // mirrors the Scripts panel: a file without a template accepts any script,
-    // otherwise the template must be listed, with "csv" matching any CSV file
-    private static boolean appliesTo(ScriptMetadata metadata, SgyFile file, @Nullable String template) {
-        if (template == null) {
-            return true;
-        }
-        List<String> templates = Nulls.toEmpty(metadata.templates());
-        return containsIgnoreCase(templates, template)
-                || (file instanceof CsvFile && containsIgnoreCase(templates, "csv"));
-    }
-
-    private static boolean containsIgnoreCase(List<String> values, @Nullable String value) {
-        for (String candidate : Nulls.toEmpty(values)) {
-            if (candidate.equalsIgnoreCase(value)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String progressMessage(Duration elapsed, @Nullable String lastLine) {
-        String message = "Running for " + elapsed.toMinutes() + " min " + elapsed.toSecondsPart() + " s";
-        if (lastLine != null) {
-            message += ": " + (lastLine.length() > MAX_PROGRESS_LINE_CHARS
-                    ? lastLine.substring(0, MAX_PROGRESS_LINE_CHARS) + "..."
-                    : lastLine);
-        }
-        return message;
-    }
-
-    private static String outputTail(StringBuilder output) {
-        String text;
-        synchronized (output) {
-            text = output.toString().strip();
-        }
+    private static String outputTail(String output) {
+        String text = output.strip();
         if (text.isEmpty()) {
             return "";
         }
@@ -216,76 +161,5 @@ public class RunScript extends ScriptTool {
             text = "..." + text.substring(text.length() - MAX_SCRIPT_OUTPUT_CHARS);
         }
         return "\n\nScript output:\n" + text;
-    }
-
-    // a script run on a single file as seen by the call
-    private static final class Run implements ScriptRunListener {
-
-        private final StringBuilder output = new StringBuilder();
-
-        private final AtomicBoolean started = new AtomicBoolean();
-
-        private final AtomicBoolean succeeded = new AtomicBoolean();
-
-        private final AtomicReference<String> error = new AtomicReference<>();
-
-        private final CountDownLatch finished = new CountDownLatch(1);
-
-        @Nullable
-        private volatile String lastLine;
-
-        void appendOutput(String line) {
-            synchronized (output) {
-                output.append(line).append('\n');
-                // only the tail is returned
-                if (output.length() > 2 * MAX_SCRIPT_OUTPUT_CHARS) {
-                    output.delete(0, output.length() - MAX_SCRIPT_OUTPUT_CHARS);
-                }
-            }
-            if (!line.isBlank()) {
-                lastLine = line.strip();
-            }
-        }
-
-        boolean awaitFinish(int seconds) throws InterruptedException {
-            return finished.await(seconds, TimeUnit.SECONDS);
-        }
-
-        // a run cancelled before it started never finishes, and one starting
-        // at this moment is interrupted and stops before it touches the file
-        void cancel(Future<Void> future) {
-            future.cancel(true);
-            if (!started.get()) {
-                finished.countDown();
-            }
-        }
-
-        @Override
-        public void onRunStarted() {
-            started.set(true);
-        }
-
-        // finishes after the undo frame of the run is pushed,
-        // so that the frame is attributed to the session
-        @Override
-        public void onRunFinished() {
-            finished.countDown();
-        }
-
-        @Override
-        public void onSuccess(ScriptMetadata scriptMetadata) {
-            succeeded.set(true);
-        }
-
-        @Override
-        public void onError(ScriptMetadata scriptMetadata, Exception e, String scriptOutput) {
-            String message = e.getMessage() != null ? e.getMessage() : e.toString();
-            error.compareAndSet(null, "Script failed: " + message);
-        }
-
-        @Override
-        public boolean confirmReinstallDependencies(String moduleName) {
-            return true;
-        }
     }
 }

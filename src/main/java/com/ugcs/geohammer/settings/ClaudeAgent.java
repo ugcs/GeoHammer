@@ -1,7 +1,7 @@
 package com.ugcs.geohammer.settings;
 
 import com.ugcs.geohammer.mcp.McpIdentity;
-import com.ugcs.geohammer.service.script.CommandExecutor;
+import com.ugcs.geohammer.util.CommandExecutor;
 
 import com.ugcs.geohammer.util.OperatingSystemUtils;
 import org.jspecify.annotations.Nullable;

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 import com.ugcs.geohammer.format.SgyFile;
-import com.ugcs.geohammer.service.script.ScriptParameter;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.view.Views;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;

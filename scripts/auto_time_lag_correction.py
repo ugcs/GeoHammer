@@ -1,10 +1,12 @@
-import sys
-import argparse
+"""
+Estimates the sensor time lag from adjacent straight track segments flown in opposite directions and writes the
+shifted series to <column>_LAG.
+
+Runs inside GeoHammer: the source of `script_context` names the processed file and its row range; `script_context.api()`
+reads and writes them.
+"""
 
 import numpy as np
-import pandas as pd
-
-from script_utils import read_input_csv
 
 LAG_SUFFIX = "_LAG"
 EARTH_RADIUS = 6371000.0
@@ -35,24 +37,6 @@ AGREEMENT_DISTANCE = SMOOTH_LENGTH
 MIN_AGREEING_PAIRS = 2
 # scales the median absolute deviation to the standard deviation of normal noise
 MAD_SCALE = 1.4826
-
-
-def resolve_column(data, name):
-    if name in data.columns:
-        return name
-    target = name.strip().lower()
-    for col in data.columns:
-        if str(col).strip().lower() == target:
-            return col
-    return None
-
-
-def require_column(data, name):
-    col = resolve_column(data, name)
-    if col is None:
-        print(f"Error: Column '{name}' not found in input data")
-        sys.exit(1)
-    return col
 
 
 def split_runs(ids):
@@ -99,13 +83,6 @@ def source_rows(rows, shift, line_starts, line_ends):
     source = rows + shift
     ok = (source >= line_starts) & (source < line_ends)
     return source, ok
-
-
-def file_line_ranges(data, line_column):
-    line_col = resolve_column(data, line_column)
-    if line_col is None:
-        return [(0, len(data))]
-    return split_runs(data[line_col].to_numpy())
 
 
 def line_bounds(line_ranges, size):
@@ -353,44 +330,37 @@ def estimate_shift(pairs, values, max_shift, coarse_step, tolerance):
     return LagEstimate(len(pairs), forward_shifts, backward_shifts, tolerance)
 
 
+def series_unit(api, file, name):
+    for series in api.getSeries(file):
+        if series.header() == name:
+            return series.unit()
+    return None
+
+
 def main():
-    parser = argparse.ArgumentParser(
-        description="Estimates the sensor time lag from adjacent straight track segments flown in"
-                    " opposite directions and writes the shifted series to <column>_LAG."
-    )
-    parser.add_argument("file_path", help="File path")
-    parser.add_argument("--line-column", default="Line", help="Line column name (default: Line)")
-    parser.add_argument("--latitude-column", default="Latitude", help="Latitude column name (default: Latitude)")
-    parser.add_argument("--longitude-column", default="Longitude", help="Longitude column name (default: Longitude)")
-    parser.add_argument("--column", default="TMI", help="Series to estimate the lag on (default: TMI)")
-    args = parser.parse_args()
+    params = script_context.params()
+    api = script_context.api()
+    source = script_context.sources()[0]
+    file, row_range = source.path(), source.rowRange()
+    value_col = params.get("column") or "TMI"
 
-    input_path = args.file_path
-    output_path = args.file_path
-
-    # read as text so the file is written back without reformatting any value
-    data, separator = read_input_csv(input_path, dtype=str, keep_default_na=False)
-
-    value_col = require_column(data, args.column)
-    values = pd.to_numeric(data[value_col], errors="coerce").to_numpy(dtype=float)
-    lat = pd.to_numeric(data[require_column(data, args.latitude_column)], errors="coerce").to_numpy(dtype=float)
-    lon = pd.to_numeric(data[require_column(data, args.longitude_column)], errors="coerce").to_numpy(dtype=float)
+    values = api.readSeriesValues(file, row_range, value_col)
+    lat = api.readSeriesValues(file, row_range, params.get("latitude-column"))
+    lon = api.readSeriesValues(file, row_range, params.get("longitude-column"))
     x, y = fill_repeated_positions(*to_local_meters(lat, lon))
 
-    line_ranges = file_line_ranges(data, args.line_column)
-    line_starts, line_ends = line_bounds(line_ranges, len(data))
+    line_ranges = split_runs(api.readLineIndexes(file, row_range))
+    line_starts, line_ends = line_bounds(line_ranges, values.size)
     segments = detect_segments(x, y, line_starts, line_ends)
 
     step = sample_step(segments)
     if step <= 0:
-        print("Error: Time lag cannot be determined: no straight segments in the track")
-        sys.exit(1)
+        raise RuntimeError("Time lag cannot be determined: no straight segments in the track")
 
     bin_size = max(step, MIN_BIN_SIZE)
     pairs = find_pairs(segments, bin_size)
     if not pairs:
-        print("Error: Time lag cannot be determined: no adjacent segments flown in opposite directions")
-        sys.exit(1)
+        raise RuntimeError("Time lag cannot be determined: no adjacent segments flown in opposite directions")
 
     max_shift = int(np.ceil(MAX_LAG_DISTANCE / step))
     coarse_step = max(1, int(round(bin_size / step)))
@@ -398,12 +368,10 @@ def main():
     estimate = estimate_shift(pairs, values, max_shift, coarse_step, tolerance)
     estimate.print_diagnostics()
     if estimate.shift is None:
-        print("Error: Time lag cannot be determined reliably: no pair has a distinct cost minimum."
-              " Check that the survey has anomalies")
-        sys.exit(1)
+        raise RuntimeError("Time lag cannot be determined reliably: no pair has a distinct cost minimum."
+                           " Check that the survey has anomalies")
     if not estimate.is_reliable:
-        print("Error: Time lag cannot be determined reliably: the pairs do not agree on the shift")
-        sys.exit(1)
+        raise RuntimeError("Time lag cannot be determined reliably: the pairs do not agree on the shift")
     if estimate.has_single_orientation:
         print("Warning: only one pair orientation is reliable, oblique anomalies may bias the result")
     shift = estimate.shift
@@ -411,15 +379,11 @@ def main():
           f" (~{shift * step:.2f} +/- {estimate.uncertainty * step:.2f} m along track)")
 
     base = value_col[:-len(LAG_SUFFIX)] if value_col.endswith(LAG_SUFFIX) else value_col
-    target = base + LAG_SUFFIX
-    text = data[value_col].to_numpy(dtype=object)
-    source, ok = source_rows(np.arange(len(data)), shift, line_starts, line_ends)
-    # target column type is string with empty values for n/a
-    result = np.full(len(data), "", dtype=object)
-    result[ok] = text[source[ok]]
-    data[target] = result
-    data.to_csv(output_path, index=False, sep=separator)
+    shifted, ok = source_rows(np.arange(values.size), shift, line_starts, line_ends)
+    result = np.full(values.size, np.nan)
+    result[ok] = values[shifted[ok]]
+    api.addSeries(file, base + LAG_SUFFIX, series_unit(api, file, value_col))
+    api.writeSeriesValues(file, row_range, base + LAG_SUFFIX, result)
 
 
-if __name__ == "__main__":
-    main()
+main()

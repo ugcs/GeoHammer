@@ -1,4 +1,11 @@
-import argparse
+"""
+Marks UXO anomaly candidates: extremes that deviate from the running median by more than the threshold, one mark per
+group of candidates closer than the minimum distance.
+
+Runs inside GeoHammer: the source of `script_context` names the processed file and its row range; `script_context.api()`
+reads and writes them.
+"""
+
 from typing import Dict
 
 import numpy as np
@@ -6,41 +13,38 @@ import pandas as pd
 from scipy.spatial import cKDTree
 from scipy.signal import find_peaks
 
-from script_utils import read_input_csv
+AMPLITUDE_COLUMN = "Marked_Anomaly_Amplitude"
+AUTO_MARKED_COLUMN = "Auto-Marked"
 
 
 def markExtremes(
-    df: pd.DataFrame,
-    column: str,
+    values: np.ndarray,
     threshold: float,
     window_width: int
 ) -> Dict[int, float]:
     """
-    Return a dict mapping positional row index -> amplitude (signed deviation from window median)
+    Return a dict mapping row index -> amplitude (signed deviation from window median)
     for samples that are equal to the min or max within their centered sliding window
     of size W and whose |value - window_median| exceeds 'threshold'.
 
     For each index i, the window is [i - W/2, i + W/2], with proper boundary handling.
     """
-    if column not in df.columns:
-        raise ValueError(f"column '{column}' not found")
-
     W = int(window_width)
     if W <= 0:
         raise ValueError("window_width must be > 0")
 
-    series = pd.to_numeric(df[column], errors="coerce")
+    series = pd.Series(values, dtype=float)
 
     roll_median = series.rolling(W, center=True, min_periods=1).median()
-    deviation = series - roll_median
+    deviation = (series - roll_median).to_numpy()
 
     peaks_max, _ = find_peaks(series.fillna(-np.inf), distance=1, prominence=threshold)
     peaks_min, _ = find_peaks(-series.fillna(np.inf), distance=1, prominence=threshold)
 
     all_extrema = np.concatenate([peaks_max, peaks_min])
-    mask = deviation.iloc[all_extrema].abs() > threshold
-    
-    return deviation.iloc[all_extrema[mask]].to_dict()
+    mask = np.abs(deviation[all_extrema]) > threshold
+
+    return {int(i): float(deviation[i]) for i in all_extrema[mask]}
 
 def _latlon_to_webmercator(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     """Convert WGS84 lat/lon (degrees) to Web Mercator X,Y (meters)."""
@@ -53,34 +57,27 @@ def _latlon_to_webmercator(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     return np.column_stack((x, y))
 
 def cluster_by_radius_2d(
-        df: pd.DataFrame,
+        latitude: np.ndarray,
+        longitude: np.ndarray,
         indices: Dict[int, float],
         radius: float,
-        latitude_column_name: str = "Latitude",
-        longitude_column_name: str = "Longitude",
 ) -> Dict[int, float]:
     """
     Cluster points in 2D (meters) using KD-tree + DFS.
-    - df: source DataFrame with lat/lon columns
-    - indices: mapping {positional_row_index -> amplitude (signed deviation from window median)}
+    - latitude, longitude: coordinates of all rows
+    - indices: mapping {row_index -> amplitude (signed deviation from window median)}
     - radius: clustering radius in meters (Web Mercator)
-    - latitude_column_name: name of latitude column in df
-    - longitude_column_name: name of longitude column in df
-    Returns: {positional_row_index -> amplitude (signed deviation from window median)} with one winner per group (max abs(amplitude)).
+    Returns: {row_index -> amplitude (signed deviation from window median)} with one winner per group (max abs(amplitude)).
     """
     if not indices:
         return {}
     if radius < 0:
         raise ValueError("radius must be non-negative")
-    if latitude_column_name not in df.columns or longitude_column_name not in df.columns:
-        raise ValueError("lat/lon columns not found in DataFrame")
 
-    # Work on a stable order of candidate positional indices
     index_list = np.array(sorted(indices.keys()), dtype=int)
 
-    # Extract lat/lon using iloc because index_list are positions
-    lat = pd.to_numeric(df.iloc[index_list][latitude_column_name], errors="coerce").to_numpy()
-    lon = pd.to_numeric(df.iloc[index_list][longitude_column_name], errors="coerce").to_numpy()
+    lat = latitude[index_list]
+    lon = longitude[index_list]
     valid = np.isfinite(lat) & np.isfinite(lon)
     if not np.any(valid):
         return {}
@@ -122,83 +119,55 @@ def cluster_by_radius_2d(
         # pick the index with maximum absolute range
         comp_vals = vals[component]
         winner_local = component[int(np.argmax(np.abs(comp_vals)))]
-        winner_df_pos = int(index_list[winner_local])  # positional index
-        result[winner_df_pos] = float(vals[winner_local])
+        winner_row = int(index_list[winner_local])
+        result[winner_row] = float(vals[winner_local])
 
     return result
 
+def read_auto_marked(api, file, row_range, row_count: int) -> np.ndarray:
+    for series in api.getSeries(file):
+        if series.header() == AUTO_MARKED_COLUMN:
+            values = api.readSeriesValues(file, row_range, AUTO_MARKED_COLUMN)
+            return np.nan_to_num(values, nan=0.0).astype(np.int8)
+    return np.zeros(row_count, dtype=np.int8)
+
 def main():
-    parser = argparse.ArgumentParser(description="Find extrema and return index->range mapping.")
-    parser.add_argument("file_path", help="Input CSV path")
-    parser.add_argument("-c", "--column", required=True, help="Column to analyze (e.g., TMI or TMI_RM)")
-    parser.add_argument("-t", "--threshold", required=True, type=float, help="Threshold (range)")
-    parser.add_argument("-w", "--window", required=True, type=int, help="Window (samples)")
-    parser.add_argument("-r", "--radius", required=True, type=float, help="Clustering radius (meters)")
-    parser.add_argument("--clear-marks", action="store_true", default=False, help="Clear all previous Mark values before writing new marks")
-    parser.add_argument("--latitude-column", default="Latitude", help="Latitude column name")
-    parser.add_argument("--longitude-column", default="Longitude", help="Longitude column name")
-    args = parser.parse_args()
+    params = script_context.params()
+    api = script_context.api()
+    source = script_context.sources()[0]
+    file, row_range = source.path(), source.rowRange()
+    column = params.get("column")
+    threshold = params.get("threshold")
+    window = params.get("window")
+    radius = params.get("radius")
+    clear_marks = params.get("clear-marks")
 
-    # Enforce positional indexing semantics throughout
-    df, separator = read_input_csv(args.file_path)
-    df = df.reset_index(drop=True)
+    values = api.readSeriesValues(file, row_range, column)
+    latitude = api.readSeriesValues(file, row_range, params.get("latitude-column"))
+    longitude = api.readSeriesValues(file, row_range, params.get("longitude-column"))
+    row_count = len(values)
 
-    index_to_range = markExtremes(
-        df,
-        column=args.column,
-        threshold=args.threshold,
-        window_width=args.window
-    )
-
-    clustered_map = cluster_by_radius_2d(
-        df,
-        index_to_range,
-        radius=args.radius,
-        latitude_column_name=args.latitude_column,
-        longitude_column_name=args.longitude_column,
-    )
+    index_to_range = markExtremes(values, threshold=threshold, window_width=window)
+    clustered_map = cluster_by_radius_2d(latitude, longitude, index_to_range, radius=radius)
     print(f"Found anomalies after clustering: {len(clustered_map)} winners")
 
-    # Add amplitude column aligned by positional index
-    amp_series = pd.Series(clustered_map, dtype=float)
-    df["Marked_Anomaly_Amplitude"] = amp_series.reindex(range(len(df)), fill_value=np.nan).to_numpy()
-   
+    amplitudes = np.full(row_count, np.nan)
+    for row, amplitude in clustered_map.items():
+        amplitudes[row] = amplitude
 
-    #1 Read Mark column if exists
-    current_marks = None
-    if "Mark" in df.columns:
-        current_marks = pd.to_numeric(df["Mark"], errors="coerce").fillna(0).astype(np.int8).to_numpy()
-    else:
-        current_marks = np.zeros(len(df), dtype=np.int8)
+    current_marks = np.zeros(row_count, dtype=np.int8)
+    current_marks[api.readMarks(file, row_range)] = 1
+    new_marks = np.zeros(row_count, dtype=np.int8) if clear_marks else current_marks.copy()
+    new_marks[list(clustered_map.keys())] = 1
 
-    #2 Compute new-mark value (0 or 1)
-    new_marks = None
-    if args.clear_marks:
-        new_marks = np.zeros(len(df), dtype=np.int8)
-    else:
-        new_marks = current_marks.copy()
+    # auto-marked toggles where the script changed the marked state
+    auto_marked = current_marks ^ new_marks ^ read_auto_marked(api, file, row_range, row_count)
 
-    if clustered_map:
-        for pos in clustered_map.keys():
-            new_marks[pos] = 1
-    
-    #3 Read auto-marked value (if no such column, use 0 for auto-marked)
-    auto_marked = None
-    if "Auto-Marked" in df.columns:
-        auto_marked = df["Auto-Marked"].astype("Int8").to_numpy()
-    else:
-        auto_marked = np.zeros(len(df), dtype=np.int8)
-
-    #4 Write auto-marked = mark xor new-mark xor auto-marked
-    auto_marked = current_marks ^ new_marks ^ auto_marked
-    df["Auto-Marked"] = pd.Series(auto_marked, index=df.index, dtype="Int8")
-
-    #5 Write Mark = new-mark
-    df["Mark"] = pd.Series(new_marks, index=df.index, dtype="Int8")
-
-    df.to_csv(args.file_path, index=False, sep=separator)
-    print(f"Wrote output with markers to: {args.file_path}")
+    api.addSeries(file, AMPLITUDE_COLUMN, None)
+    api.writeSeriesValues(file, row_range, AMPLITUDE_COLUMN, amplitudes)
+    api.addSeries(file, AUTO_MARKED_COLUMN, None)
+    api.writeSeriesValues(file, row_range, AUTO_MARKED_COLUMN, auto_marked)
+    api.writeMarks(file, row_range, np.flatnonzero(new_marks))
 
 
-if __name__ == "__main__":
-    main()
+main()

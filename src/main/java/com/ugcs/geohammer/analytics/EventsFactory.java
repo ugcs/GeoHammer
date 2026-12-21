@@ -34,10 +34,9 @@ public class EventsFactory {
                 .withProperty("expires_at", expiresAt);
     }
 
-    public Event createScriptExecutionStartedEvent(String scriptName, String pythonVersion) {
+    public Event createScriptExecutionStartedEvent(String scriptName) {
         return new Event(EventType.SCRIPT_EXECUTION_STARTED, null, null, null)
-                .withProperty("script_name", scriptName)
-                .withProperty("python_version", pythonVersion);
+                .withProperty("script_name", scriptName);
     }
 
     public Event createFilterAppliedEvent(FilterType filterType, String template) {

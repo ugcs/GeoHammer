@@ -1,0 +1,86 @@
+package com.ugcs.geohammer.service.script.execution;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+import com.ugcs.geohammer.analytics.EventSender;
+import com.ugcs.geohammer.api.GeoHammerApi;
+import com.ugcs.geohammer.analytics.EventsFactory;
+import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.model.IndexRange;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptSourceType;
+import com.ugcs.geohammer.service.script.model.ScriptValidationException;
+import com.ugcs.geohammer.service.script.source.DataSource;
+import com.ugcs.geohammer.service.script.source.RawSource;
+import com.ugcs.geohammer.service.script.source.ScriptContext;
+import com.ugcs.geohammer.service.script.source.ScriptSource;
+import com.ugcs.geohammer.service.script.source.TemporaryCopyService;
+import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.view.status.Status;
+import org.springframework.stereotype.Service;
+
+@Service
+public class EmbeddedScriptExecutor extends ScriptExecutor {
+
+	private final JepInterpreter jepInterpreter;
+
+	private final GeoHammerApi api;
+
+	private final TemporaryCopyService temporaryCopyService;
+
+	private final EventSender eventSender;
+
+	private final EventsFactory eventsFactory;
+
+	public EmbeddedScriptExecutor(JepInterpreter jepInterpreter, GeoHammerApi api,
+			TemporaryCopyService temporaryCopyService, EventSender eventSender, EventsFactory eventsFactory,
+			Status status) {
+		super(status);
+		this.jepInterpreter = jepInterpreter;
+		this.api = api;
+		this.temporaryCopyService = temporaryCopyService;
+		this.eventSender = eventSender;
+		this.eventsFactory = eventsFactory;
+	}
+
+	@Override
+	protected void execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+			Map<String, String> parameters, Consumer<String> onOutput)
+			throws IOException, InterruptedException, ScriptValidationException {
+		Check.notNull(sgyFile);
+		Check.notNull(scriptFile);
+		Check.notNull(metadata);
+
+		IndexRange lineRange = metadata.getLineRange(sgyFile, parameters);
+		eventSender.send(eventsFactory.createScriptExecutionStartedEvent(metadata.filename()));
+		Map<String, Object> typedParameters = metadata.parseParameters(metadata.resolveParameters(sgyFile, parameters));
+		ScriptSourceType sourceType = ScriptSourceType.of(sgyFile, metadata);
+		File copy = null;
+		ScriptSource source;
+		switch (sourceType) {
+			case RAW -> {
+				copy = temporaryCopyService.create(sgyFile, lineRange);
+				source = new RawSource(copy.getAbsolutePath());
+			}
+			case DATA -> {
+				IndexRange rowRange = lineRange != null ? lineRange : new IndexRange(0, sgyFile.getGeoData().size());
+				source = new DataSource(Check.notNull(sgyFile.getFile()).getAbsolutePath(), rowRange);
+			}
+			default -> throw new IllegalStateException("Unsupported source type: " + sourceType);
+		}
+		try {
+			jepInterpreter.execute(scriptFile, new ScriptContext(api, List.of(source), typedParameters), onOutput);
+			if (copy != null && metadata.isReplacingFile()) {
+				temporaryCopyService.loadBack(sgyFile, copy);
+			}
+		} finally {
+			if (copy != null) {
+				temporaryCopyService.delete(copy);
+			}
+		}
+	}
+}

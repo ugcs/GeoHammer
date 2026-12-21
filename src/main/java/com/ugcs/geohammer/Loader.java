@@ -448,6 +448,5 @@ public class Loader {
 			default -> throw new IllegalArgumentException(
 					"Unsupported file type: " + sgyFile.getClass().getSimpleName());
 		}
-		Platform.runLater(() -> model.reload(sgyFile));
 	}
 }

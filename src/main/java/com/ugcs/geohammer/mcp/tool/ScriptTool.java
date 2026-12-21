@@ -4,10 +4,10 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ugcs.geohammer.mcp.McpTool;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptParameter;
-import com.ugcs.geohammer.service.script.ScriptPaths;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.loader.ScriptPaths;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.Strings;
 

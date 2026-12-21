@@ -2,8 +2,8 @@ package com.ugcs.geohammer.settings;
 
 import com.ugcs.geohammer.mcp.McpIdentity;
 import com.ugcs.geohammer.mcp.McpServer;
-import com.ugcs.geohammer.service.script.CommandExecutor;
 import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.util.CommandExecutor;
 import com.ugcs.geohammer.view.ResourceImageHolder;
 import com.ugcs.geohammer.view.Views;
 import javafx.geometry.Pos;

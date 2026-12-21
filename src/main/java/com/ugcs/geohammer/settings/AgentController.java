@@ -1,10 +1,11 @@
 package com.ugcs.geohammer.settings;
 
 import com.ugcs.geohammer.mcp.McpIdentity;
-import com.ugcs.geohammer.service.script.CommandExecutionException;
-import com.ugcs.geohammer.service.script.CommandExecutor;
-import com.ugcs.geohammer.service.script.CommandResult;
 import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.util.Command;
+import com.ugcs.geohammer.util.CommandExecutionException;
+import com.ugcs.geohammer.util.CommandExecutor;
+import com.ugcs.geohammer.util.CommandResult;
 import com.ugcs.geohammer.util.OperatingSystemUtils;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Unchecked;
@@ -102,7 +103,7 @@ public abstract class AgentController {
         }
         StringBuilder out = new StringBuilder();
         try {
-            commandExecutor.executeCommand(OperatingSystemUtils.toShellCommand(command), line -> {
+            commandExecutor.execute(new Command(OperatingSystemUtils.toShellCommand(command)), line -> {
                 log.debug(line);
                 out.append(line).append("\n");
             });

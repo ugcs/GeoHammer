@@ -8,17 +8,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Consumer;
 
-import com.ugcs.geohammer.AppContext;
-import com.ugcs.geohammer.Settings;
 import com.ugcs.geohammer.chart.Chart;
 import com.ugcs.geohammer.chart.csv.SensorLineChart;
 import com.ugcs.geohammer.format.SgyFile;
@@ -30,14 +25,12 @@ import com.ugcs.geohammer.model.event.FileSelectedEvent;
 import com.ugcs.geohammer.model.event.SeriesSelectedEvent;
 import com.ugcs.geohammer.model.event.WhatChanged;
 import com.ugcs.geohammer.service.demo.DemoSurvey;
-import com.ugcs.geohammer.service.script.CommandExecutionException;
-import com.ugcs.geohammer.service.script.ScriptCoordinator;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptParameter;
-import com.ugcs.geohammer.service.script.ScriptRunListener;
-import com.ugcs.geohammer.service.script.ScriptValidationException;
-import com.ugcs.geohammer.util.FileNames;
+import com.ugcs.geohammer.service.script.ScriptRunner;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
+import com.ugcs.geohammer.service.script.model.ScriptValidationException;
 import com.ugcs.geohammer.util.ReentranceGuard;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Templates;
@@ -47,10 +40,7 @@ import com.ugcs.geohammer.view.status.Status;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.scene.Node;
-import javafx.scene.control.Alert;
-import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -70,22 +60,21 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 @Component
-public class ScriptExecutionTool extends FilterToolView implements ScriptRunListener {
+public class ScriptExecutionTool extends FilterToolView {
 
 	private static final Logger log = LoggerFactory.getLogger(ScriptExecutionTool.class);
 
-	private static final String PREFS_NODE_NAME = "script_execution_tool";
-	public static final String PREFS_LAST_SELECTED_SCRIPT_PREFIX = "last_selected_script";
+	private static final int MAX_ERROR_OUTPUT_LINES = 15;
 
 	private final Model model;
 
-	private final ScriptCoordinator scriptCoordinator;
+	private final ScriptRunner scriptRunner;
 
 	private final ScriptMetadataLoader scriptMetadataLoader;
 
 	private final Status status;
 
-	private final Settings settings;
+	private final ScriptPreferences preferences;
 
 	private final VBox parametersBox;
 
@@ -98,14 +87,14 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 	private final ReentranceGuard scriptsReloadGuard = new ReentranceGuard();
 
 
-	public ScriptExecutionTool(Model model, ExecutorService executor, Status status, Settings settings,
-	                           ScriptCoordinator scriptCoordinator, ScriptMetadataLoader scriptMetadataLoader) {
+	public ScriptExecutionTool(Model model, ExecutorService executor, Status status, ScriptPreferences preferences,
+	                           ScriptRunner scriptRunner, ScriptMetadataLoader scriptMetadataLoader) {
 		super(executor);
 
         this.model = model;
 		this.status = status;
-		this.settings = settings;
-		this.scriptCoordinator = scriptCoordinator;
+		this.preferences = preferences;
+		this.scriptRunner = scriptRunner;
 		this.scriptMetadataLoader = scriptMetadataLoader;
 
 		scriptsMetadataSelector = new ComboBox<>();
@@ -126,10 +115,7 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 			updateParametersBox(scriptMetadata);
 			String templateName = Templates.getTemplateName(selectedFile);
 			if (scriptMetadata != null && templateName != null) {
-				settings.setValue(
-						PREFS_NODE_NAME,
-						PREFS_LAST_SELECTED_SCRIPT_PREFIX + "_" + templateName,
-						scriptMetadata.filename());
+				preferences.setLastSelectedScript(templateName, scriptMetadata.filename());
 			}
 		});
 
@@ -155,31 +141,20 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		};
 	}
 
-	private void updateParametersBox(ScriptMetadata scriptMetadata) {
+	private void updateParametersBox(@Nullable ScriptMetadata scriptMetadata) {
 		parametersBox.getChildren().clear();
-
 		if (scriptMetadata != null) {
-			try {
-				for (ScriptParameter param : scriptMetadata.parameters()) {
-					param.validate();
-					if (!param.isVisible()) {
-						continue;
-					}
-					String initialValue = loadStoredParamValue(scriptMetadata.filename(), param.name(),
-							param.defaultValue());
-					parametersBox.getChildren().add(createParameterInput(param, initialValue));
+			for (ScriptParameter param : scriptMetadata.parameters()) {
+				if (!param.isVisible()) {
+					continue;
 				}
-				showApply(true);
-				showApplyToAll(true);
-			} catch (IllegalArgumentException e) {
-				Dialogs.showError("Invalid script metadata", e.getMessage());
-				showApply(false);
-				showApplyToAll(false);
+				String initialValue = preferences.getParamValue(scriptMetadata.filename(), param.name(),
+						param.defaultValue());
+				parametersBox.getChildren().add(createParameterInput(param, initialValue));
 			}
-		} else {
-			showApply(false);
-			showApplyToAll(false);
 		}
+		showApply(scriptMetadata != null);
+		showApplyToAll(scriptMetadata != null);
 	}
 
 	@Override
@@ -223,19 +198,19 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 			Dialogs.showError("Failed to load scripts metadata", e);
 		}
 
-		restoreScriptSelection();
+		showScripts(preferences.getLastSelectedScript(Templates.getTemplateName(file)));
 		refreshLineSelectors(file);
 		refreshExecutionStatus(file);
 	}
 
 	private List<ScriptMetadata> loadScriptsFor(@Nullable SgyFile file) throws IOException {
-		List<ScriptMetadata> osCompatibleScripts = new ArrayList<>();
+		List<ScriptMetadata> scripts = new ArrayList<>();
 		for (ScriptMetadata metadata : scriptMetadataLoader.loadScriptMetadata()) {
-			if (metadata.supportsCurrentOs()) {
-				osCompatibleScripts.add(metadata);
+			if (metadata.supportsCurrentOs() && metadata.appliesTo(file)) {
+				scripts.add(metadata);
 			}
 		}
-		return filterScriptsByTemplate(file, osCompatibleScripts);
+		return scripts;
 	}
 
 	private void reloadScripts() {
@@ -246,11 +221,17 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 			return;
 		}
 		ScriptMetadata selected = scriptsMetadataSelector.getValue();
-		String selectedFilename = selected != null ? selected.filename() : null;
-		ScriptMetadata reselected = null;
+		showScripts(selected != null ? selected.filename() : null);
+		if (selected != null && scriptsMetadataSelector.getValue() == null) {
+			updateParametersBox(null);
+		}
+	}
+
+	private void showScripts(@Nullable String filename) {
+		ScriptMetadata script = null;
 		for (ScriptMetadata metadata : scriptsMetadata) {
-			if (metadata.filename().equals(selectedFilename)) {
-				reselected = metadata;
+			if (metadata.filename().equals(filename)) {
+				script = metadata;
 				break;
 			}
 		}
@@ -259,42 +240,8 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		if (scriptsMetadataSelector.getSkin() instanceof ComboBoxListViewSkin<?> skin) {
 			skin.getPopupContent().prefWidth(Region.USE_COMPUTED_SIZE);
 		}
-		if (reselected != null) {
-			scriptsMetadataSelector.getSelectionModel().select(reselected);
-		} else {
-			scriptsMetadataSelector.getSelectionModel().clearSelection();
-			scriptsMetadataSelector.setValue(null);
-			if (selected != null) {
-				updateParametersBox(null);
-			}
-		}
-	}
-
-	private List<ScriptMetadata> filterScriptsByTemplate(@Nullable SgyFile file, List<ScriptMetadata> scriptsMetadata) {
-		String fileTemplate = Templates.getTemplateName(file);
-		if (fileTemplate == null) {
-			return scriptsMetadata;
-		}
-		List<ScriptMetadata> result = new ArrayList<>();
-		for (ScriptMetadata metadata : scriptsMetadata) {
-			List<String> templates = metadata.templates();
-			if (templates.contains(fileTemplate) || (file instanceof CsvFile && templates.contains("csv"))) {
-				result.add(metadata);
-			}
-		}
-		return result;
-	}
-
-	private void restoreScriptSelection() {
-		String templateName = Templates.getTemplateName(selectedFile);
-		String selectedScriptFilename = settings.getString(PREFS_NODE_NAME, PREFS_LAST_SELECTED_SCRIPT_PREFIX + "_" + templateName);
-		ScriptMetadata selectedScriptMetadata = scriptsMetadata.stream()
-				.filter(scriptMetadata -> scriptMetadata.filename().equals(selectedScriptFilename))
-				.findAny()
-				.orElse(null);
-		scriptsMetadataSelector.getItems().setAll(scriptsMetadata);
-		if (selectedScriptMetadata != null && scriptsMetadataSelector.getItems().contains(selectedScriptMetadata)) {
-			scriptsMetadataSelector.getSelectionModel().select(selectedScriptMetadata);
+		if (script != null) {
+			scriptsMetadataSelector.getSelectionModel().select(script);
 		} else {
 			scriptsMetadataSelector.getSelectionModel().clearSelection();
 			scriptsMetadataSelector.setValue(null);
@@ -303,15 +250,10 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 	}
 
 	private void refreshExecutionStatus(@Nullable SgyFile file) {
-		if (scriptCoordinator.isExecuting(file)) {
+		ScriptMetadata runningScript = scriptRunner.getRunningScript(file);
+		if (runningScript != null) {
             disableAndShowProgress();
-			ScriptMetadata executingScriptMetadata = scriptCoordinator.getExecutingScriptMetadata(file);
-			if (executingScriptMetadata != null) {
-				scriptsMetadataSelector.getSelectionModel().select(executingScriptMetadata);
-			} else {
-				scriptsMetadataSelector.getSelectionModel().clearSelection();
-				scriptsMetadataSelector.setValue(null);
-			}
+			scriptsMetadataSelector.getSelectionModel().select(runningScript);
 		} else {
             enableAndHideProgress();
 		}
@@ -319,7 +261,7 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 
 	private VBox createParameterInput(ScriptParameter param, String initialValue) {
 		VBox paramBox = new VBox(Views.TOP_LABEL_SPACING);
-		String labelText = param.getLabel(rangeHint(param));
+		String labelText = param.getLabel(param.getRangeHint());
 		Node inputNode = getInputNode(param, initialValue, labelText);
 		inputNode.setUserData(param);
 		if (param.type() != ScriptParameter.ParameterType.BOOLEAN
@@ -333,26 +275,11 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		return paramBox;
 	}
 
-	private static String rangeHint(ScriptParameter param) {
-		Double min = param.min();
-		Double max = param.max();
-		if (min == null && max == null) {
-			return "";
-		}
-		String minStr = min != null ? formatBound(min) : "…";
-		String maxStr = max != null ? formatBound(max) : "…";
-		return " (" + minStr + "–" + maxStr + ")";
-	}
-
-	private static String formatBound(double value) {
-		return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
-	}
-
 	private Node getInputNode(ScriptParameter param, String initialValue, String labelText) {
 		return switch (param.type()) {
-			case STRING -> createTextField(param, initialValue);
-			case INTEGER -> createIntegerField(initialValue);
-			case DOUBLE -> createDoubleField(initialValue);
+			case STRING -> createTextField(initialValue, param.displayName());
+			case INTEGER -> createTextField(initialValue, "Enter integer value");
+			case DOUBLE -> createTextField(initialValue, "Enter decimal value");
 			case BOOLEAN -> createCheckBox(initialValue, labelText);
 			case COLUMN_NAME -> createColumnSelector(param, initialValue);
 			case LINE_INDEX -> new LineSelector(param, selectedFile, this::getChartLineIndex);
@@ -364,21 +291,9 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		};
 	}
 
-	private static TextField createTextField(ScriptParameter param, String initialValue) {
+	private static TextField createTextField(String initialValue, String promptText) {
 		TextField textField = new TextField(initialValue);
-		textField.setPromptText(param.displayName());
-		return textField;
-	}
-
-	private static TextField createIntegerField(String initialValue) {
-		TextField textField = new TextField(initialValue);
-		textField.setPromptText("Enter integer value");
-		return textField;
-	}
-
-	private static TextField createDoubleField(String initialValue) {
-		TextField textField = new TextField(initialValue);
-		textField.setPromptText("Enter decimal value");
+		textField.setPromptText(promptText);
 		return textField;
 	}
 
@@ -493,20 +408,6 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		return Set.of();
 	}
 
-	private String loadStoredParamValue(@Nullable String scriptFilename, String paramName, String defaultValue) {
-		if (scriptFilename == null) {
-			return defaultValue;
-		}
-		String filename = FileNames.removeExtension(scriptFilename);
-		return settings.getStringOrDefault(PREFS_NODE_NAME, filename + "." + paramName, defaultValue);
-	}
-
-	private void storeParamValues(String scriptFilename, Map<String, String> params) {
-		String filename = FileNames.removeExtension(scriptFilename);
-		params.forEach((name, value) ->
-				settings.setValue(PREFS_NODE_NAME, filename + "." + name, value));
-	}
-
 	private void executeScript(@Nullable ScriptMetadata scriptMetadata, List<SgyFile> files) {
 		if (scriptMetadata == null || files.isEmpty()) {
 			log.error("No script selected for execution");
@@ -514,95 +415,39 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 		}
 
 		Map<String, String> parameters = extractScriptParams();
+		preferences.setParamValues(scriptMetadata.filename(), parameters);
 		try {
-			scriptMetadata.validateRequiredParameters(parameters);
+			scriptMetadata.validateParameters(parameters);
 		} catch (ScriptValidationException e) {
-			showError(e.getMessage());
+			Dialogs.showError("Script Execution Error", e.getMessage());
 			return;
 		}
-		storeParamValues(scriptMetadata.filename(), parameters);
 
-		Consumer<String> onScriptOutput = line -> {
-			if (!Strings.isNullOrEmpty(line)) {
-				status.showMessage(line, scriptMetadata.displayName());
+		disableAndShowProgress();
+		scriptRunner.submit(files, scriptMetadata, parameters)
+				.whenComplete((output, e) -> Platform.runLater(() -> onRunFinished(scriptMetadata, files, e)));
+	}
+
+	private void onRunFinished(ScriptMetadata metadata, List<SgyFile> files, @Nullable Throwable error) {
+		// the files of the run may still be marked as running when it notifies
+		if (files.contains(selectedFile)) {
+			enableAndHideProgress();
+		} else {
+			refreshExecutionStatus(selectedFile);
+		}
+		switch (error) {
+			case null -> status.showMessage("Script executed successfully.", metadata.displayName());
+			case CancellationException e -> {
 			}
-		};
-
-		scriptCoordinator.submit(files, scriptMetadata, parameters, onScriptOutput, this);
-	}
-
-	@Override
-	public void onRunStarted() {
-		Platform.runLater(this::disableAndShowProgress);
-	}
-
-	@Override
-	public void onRunFinished() {
-		Platform.runLater(this::enableAndHideProgress);
-	}
-
-	@Override
-	public void onSuccess(ScriptMetadata metadata) {
-		status.showMessage("Script executed successfully.", metadata.displayName());
-	}
-
-	@Override
-	public void onError(ScriptMetadata metadata, Exception e, String scriptOutput) {
-		showError(metadata, e, scriptOutput);
-	}
-
-	@Override
-	public boolean confirmReinstallDependencies(String moduleName) {
-		if (Platform.isFxApplicationThread()) {
-			return showReinstallDialog(moduleName);
-		}
-		CompletableFuture<Boolean> answer = new CompletableFuture<>();
-		Platform.runLater(() -> answer.complete(showReinstallDialog(moduleName)));
-		try {
-			return answer.get();
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			return false;
-		} catch (ExecutionException e) {
-			log.error("Reinstall confirmation dialog failed", e);
-			return false;
+			case ScriptExecutionException e -> Dialogs.showError("Script Execution Error",
+					e.getMessage() + System.lineSeparator() + getLastLines(e.getOutput(), MAX_ERROR_OUTPUT_LINES));
+			default -> Dialogs.showError("Script Execution Error", error);
 		}
 	}
 
-	private boolean showReinstallDialog(String moduleName) {
-		Alert alert = new Alert(AlertType.CONFIRMATION);
-		alert.setTitle("Reinstall Dependencies");
-		alert.setHeaderText("Dependency issue detected");
-		String reason = "Module '" + moduleName + "' is installed but cannot be imported.";
-		Label content = new Label(reason + "\n\nForce reinstall dependencies?");
-		content.setWrapText(true);
-		content.setPrefWidth(400);
-		alert.getDialogPane().setContent(content);
-		alert.initOwner(AppContext.stage);
-		Optional<ButtonType> result = alert.showAndWait();
-		return result.isPresent() && result.get() == ButtonType.OK;
-	}
-
-	private void showError(ScriptMetadata scriptMetadata, Exception e, @Nullable String scriptOutput) {
-		String message;
-		if (e instanceof ScriptValidationException) {
-			showError(e.getMessage());
-			return;
-		}
-        if (e instanceof CommandExecutionException commandExecutionException) {
-            message = "Script '" + scriptMetadata.filename()
-                    + "' failed with exit code " + commandExecutionException.getExitCode() + ".";
-            if (!Strings.isNullOrEmpty(scriptOutput)) {
-                message += System.lineSeparator() + scriptOutput;
-            }
-        } else {
-            message = "Failed to execute script: " + e.getMessage();
-        }
-		showError(message);
-	}
-
-	private void showError(String message) {
-		Dialogs.showError("Script Execution Error", message);
+	private static String getLastLines(String text, int count) {
+		List<String> lines = text.lines().toList();
+		return String.join(System.lineSeparator(), lines.subList(Math.max(0, lines.size() - count), lines.size()));
 	}
 
 	private Map<String, String> extractScriptParams() {
@@ -632,12 +477,7 @@ public class ScriptExecutionTool extends FilterToolView implements ScriptRunList
 				Object value = comboBox.getValue();
 				yield value != null ? value.toString() : "";
 			}
-			case HBox hBox -> hBox.getChildren().stream()
-					.filter(TextField.class::isInstance)
-					.map(TextField.class::cast)
-					.findFirst()
-					.map(TextField::getText)
-					.orElse("");
+			case HBox hBox when hBox.getChildren().getFirst() instanceof TextField pathField -> pathField.getText();
 			default -> "";
 		};
 	}

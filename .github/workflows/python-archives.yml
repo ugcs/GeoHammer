@@ -27,6 +27,21 @@ jobs:
         with:
           java-version: '21'
           distribution: 'liberica'
+      # only the Pro repository has the signing secrets
+      - name: Import developer id certificate
+        if: matrix.platform == 'macos-aarch64' && github.repository == 'ugcs/UgCS-GeoHammer-Pro'
+        env:
+          CERT_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+        run: |
+          security create-keychain -p "" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "" build.keychain
+          echo "$CERT_P12" | base64 --decode > signing_cert.p12
+          security import signing_cert.p12 -k build.keychain -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" build.keychain
+          rm signing_cert.p12
+          echo "CODESIGN_IDENTITY=${{ secrets.CERT_NAME }}" >> "$GITHUB_ENV"
       - name: Build the archive
         shell: bash
         run: assembly/build-python-archive.sh

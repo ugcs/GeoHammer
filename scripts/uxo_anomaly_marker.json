@@ -1,6 +1,7 @@
 {
   "filename": "uxo_anomaly_marker.py",
   "display_name": "UXO Anomaly Marker",
+  "embedded": true,
   "parameters": [
     {
       "name": "column",

@@ -5,9 +5,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptPaths;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.loader.ScriptPaths;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import java.util.List;
 
 public class ListScripts extends ScriptTool {

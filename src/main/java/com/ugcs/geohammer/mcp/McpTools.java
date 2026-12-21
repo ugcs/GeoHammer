@@ -45,22 +45,19 @@ import com.ugcs.geohammer.mcp.tool.RunGridding;
 import com.ugcs.geohammer.mcp.tool.RunScript;
 import com.ugcs.geohammer.mcp.tool.SelectFile;
 import com.ugcs.geohammer.mcp.tool.SelectSeries;
-import com.ugcs.geohammer.mcp.tool.SetPythonPath;
 import com.ugcs.geohammer.mcp.tool.SplitLine;
 import com.ugcs.geohammer.mcp.tool.Undo;
 import com.ugcs.geohammer.mcp.tool.WriteSeries;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.PathSettings;
 import com.ugcs.geohammer.model.undo.UndoFrame;
 import com.ugcs.geohammer.model.undo.UndoModel;
 import com.ugcs.geohammer.service.TraceTransform;
 import com.ugcs.geohammer.service.gridding.GriddingSettings;
 import com.ugcs.geohammer.service.gridding.GriddingService;
+import com.ugcs.geohammer.service.script.ScriptRunner;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.survey.SurveyService;
-import com.ugcs.geohammer.service.script.PythonInterpreter;
-import com.ugcs.geohammer.service.script.ScriptCoordinator;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptPaths;
 import com.ugcs.geohammer.util.Strings;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -93,9 +90,8 @@ public class McpTools {
     public McpTools(Model model, Loader loader, UndoModel undoModel, TraceTransform traceTransform,
                     GriddingService griddingService, GriddingSettings griddingSettings, GridLayer gridLayer,
                     SurveyService surveyService,
-                    ScriptCoordinator scriptCoordinator, ScriptMetadataLoader scriptMetadataLoader,
-                    ScriptPaths scriptPaths, PathSettings pathSettings, PythonInterpreter pythonInterpreter,
-                    EventSender eventSender, EventsFactory eventsFactory) {
+                    ScriptRunner scriptRunner, ScriptMetadataLoader scriptMetadataLoader,
+                    ScriptPaths scriptPaths, EventSender eventSender, EventsFactory eventsFactory) {
         this.undoModel = undoModel;
 
         register(new ListFiles(model));
@@ -133,9 +129,8 @@ public class McpTools {
         register(new CropGprSamples(model, traceTransform));
         register(new ListScripts(model, scriptMetadataLoader, scriptPaths));
         register(new GetScript(model, scriptMetadataLoader, scriptPaths));
-        register(new RunScript(model, scriptMetadataLoader, scriptPaths, scriptCoordinator));
+        register(new RunScript(model, scriptMetadataLoader, scriptPaths, scriptRunner));
         register(new CreateScript(model, scriptMetadataLoader, scriptPaths, eventSender, eventsFactory));
-        register(new SetPythonPath(model, pathSettings, pythonInterpreter));
     }
 
     private void register(McpTool tool) {

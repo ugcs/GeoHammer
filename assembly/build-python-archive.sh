@@ -7,13 +7,15 @@
 #
 # Runs on macOS arm64, Linux x86_64 and Windows x86_64 (Git Bash). Needs network, JAVA_HOME of a JDK 21 with
 # include/jni.h and a C compiler: the Xcode command line tools, gcc or MSVC.
+# On macOS, CODESIGN_IDENTITY set to a Developer ID in the keychain signs every binary for notarization.
 
 set -euo pipefail
 
-PBS_RELEASE="20261026"
-CPYTHON_VERSION="3.12.16"
+# NOTICE.txt and THIRD-PARTY-LICENSES.txt list the bundled components: update them when the versions change
+PBS_RELEASE="20261215"
+CPYTHON_VERSION="3.14.11"
 BUILD_NUMPY_VERSION="2.5.4"
-JEP_VERSION="4.2.2"
+JEP_VERSION="4.4.0"
 NUMPY_CONSTRAINT="numpy>=2.5,<3"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -84,8 +86,8 @@ if [[ "$PLATFORM" == windows-* ]]; then
     STDLIB_DIR="$HOME_DIR/Lib"
     JEP_LIBRARY="jep.dll"
 else
-    PYTHON="$HOME_DIR/bin/python3.12"
-    STDLIB_DIR="$HOME_DIR/lib/python3.12"
+    PYTHON="$HOME_DIR/bin/python3.14"
+    STDLIB_DIR="$HOME_DIR/lib/python3.14"
     JEP_LIBRARY="libjep.so"
     [[ "$PLATFORM" == macos-* ]] && JEP_LIBRARY="libjep.jnilib"
 fi
@@ -132,8 +134,10 @@ if [[ "$PLATFORM" == windows-* ]]; then
 else
     rm -rf "$HOME_DIR"/lib/tcl* "$HOME_DIR"/lib/tk* "$HOME_DIR"/lib/itcl* "$HOME_DIR"/lib/thread* \
         "$HOME_DIR"/lib/libtcl* "$HOME_DIR"/lib/libtk* "$STDLIB_DIR"/lib-dynload/_tkinter* "$HOME_DIR/share"
+    # on Linux it embeds Berkeley DB, whose license requires shipping the source code
+    rm -f "$STDLIB_DIR"/lib-dynload/_dbm*
     # console-script wrappers hold the build path; only the interpreter itself is used
-    find "$HOME_DIR/bin" -mindepth 1 ! -name python3.12 -exec rm -rf {} +
+    find "$HOME_DIR/bin" -mindepth 1 ! -name python3.14 -exec rm -rf {} +
     # symbolic links are not kept by the ZIP unpacking in the application
     find "$HOME_DIR" -type l -delete
 fi
@@ -141,6 +145,39 @@ find "$HOME_DIR" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 step "Limiting numpy for script packages"
 echo "$NUMPY_CONSTRAINT" > "$HOME_DIR/constraints.txt"
+
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+    [[ "$PLATFORM" == macos-* ]] || fail "CODESIGN_IDENTITY is supported on macOS only"
+    step "Signing binaries with $CODESIGN_IDENTITY"
+    # the interpreter loads packages installed later into the user folder, signed by other teams
+    cat > "$work_dir/entitlements.plist" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <true/>
+  </dict>
+</plist>
+EOF
+    while IFS= read -r -d '' file; do
+        description="$(file -b "$file")"
+        [[ "$description" == Mach-O* ]] || continue
+        if [[ "$description" == *executable* ]]; then
+            codesign --force --timestamp --options runtime --entitlements "$work_dir/entitlements.plist" \
+                --sign "$CODESIGN_IDENTITY" "$file"
+        else
+            codesign --force --timestamp --sign "$CODESIGN_IDENTITY" "$file"
+        fi
+        codesign --verify --strict "$file"
+    done < <(find "$HOME_DIR" -type f -print0)
+fi
 
 step "Checking the result"
 "$PYTHON" -I -c "

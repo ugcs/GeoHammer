@@ -1,6 +1,7 @@
 {
   "filename": "auto_time_lag_correction.py",
   "display_name": "Auto Time Lag Correction",
+  "embedded": true,
   "parameters": [
     {
       "name": "column",
@@ -8,11 +9,6 @@
       "type": "COLUMN_NAME",
       "default_value": "TMI",
       "required": true
-    },
-    {
-      "name": "line-column",
-      "type": "COLUMN_NAME",
-      "semantic": "Line"
     },
     {
       "name": "latitude-column",

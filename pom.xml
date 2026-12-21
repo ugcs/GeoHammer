@@ -307,6 +307,11 @@
 	</build>
 	<dependencies>
 		<dependency>
+			<groupId>org.ninia</groupId>
+			<artifactId>jep</artifactId>
+			<version>4.4.0</version>
+		</dependency>
+		<dependency>
 			<groupId>javax.xml.bind</groupId>
 			<artifactId>jaxb-api</artifactId>
 			<version>2.3.1</version>
@@ -611,6 +616,13 @@
 											<targetPath>scripts</targetPath>
 										</resource>
 										<resource>
+											<directory>${project.basedir}/assembly/python</directory>
+											<includes>
+												<include>${platform.suffix}.zip</include>
+											</includes>
+											<targetPath>assembly/python</targetPath>
+										</resource>
+										<resource>
 											<directory>${project.basedir}/data</directory>
 											<targetPath>data</targetPath>
 										</resource>
@@ -624,6 +636,7 @@
 											<directory>${project.basedir}</directory>
 											<includes>
 												<include>NOTICE.txt</include>
+												<include>THIRD-PARTY-LICENSES.txt</include>
 											</includes>
 										</resource>
 									</resources>
@@ -759,6 +772,18 @@
 								</configuration>
 							</execution>
 							<execution>
+								<id>copy-python</id>
+								<phase>install</phase>
+								<goals><goal>exec</goal></goals>
+								<configuration>
+									<executable>ditto</executable>
+									<arguments>
+										<argument>assembly/python/${platform.suffix}.zip</argument>
+										<argument>${installer.input}/assembly/python/${platform.suffix}.zip</argument>
+									</arguments>
+								</configuration>
+							</execution>
+							<execution>
 								<id>copy-data</id>
 								<phase>install</phase>
 								<goals><goal>exec</goal></goals>
@@ -787,7 +812,7 @@
 								<configuration>
 									<executable>cp</executable>
 									<arguments>
-										<argument>NOTICE.txt</argument><argument>${installer.input}</argument>
+										<argument>NOTICE.txt</argument><argument>THIRD-PARTY-LICENSES.txt</argument><argument>${installer.input}</argument>
 									</arguments>
 								</configuration>
 							</execution>

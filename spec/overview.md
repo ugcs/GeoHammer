@@ -83,6 +83,10 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
 - **Folders**: built-in `templates/`, `scripts/` and demo `data/` next to the app (working dir first, then the jar);
   user settings, templates and scripts in `~/.geohammer` (folders changed in Settings → Paths, kept on reinstall;
   a user file replaces the built-in one with the same name).
+- **Python scripts**: one bundled CPython (`assembly/python/<os>-<arch>.zip`, unpacked into `~/.geohammer/python`)
+  runs every script; no system Python is used. `ScriptRunner` runs a script on files, one undo step per run. Scripts
+  run as a process, or with `"embedded": true` inside the JVM through Jep, reading and writing open files through
+  `script_context.api()` (`GeoHammerApi`).
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in
@@ -90,6 +94,7 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
   - `SinglePendingExecutor` — last-wins recomputation (grids, projections).
   - Map layers render to AWT `BufferedImage` on their own render queue thread; the map composes frames and repaints on
     the FX pulse via `PaintLimiter`.
+  - One platform thread `jep` runs embedded scripts one at a time.
   - MCP requests run on virtual threads and hop to the FX thread only for UI work.
 
 # Events
@@ -157,6 +162,7 @@ Locking, version checks and undo tracking are handled by `McpTools.callTool`.
   line spacing from the track), Python scripts, tasks
 - `math` — interpolation, filters, statistics, projections
 - `mcp` — embedded MCP server (HTTP JSON-RPC on 127.0.0.1) and tools
+- `api` — data API over open files for embedded scripts
 - `template` — CSV template editor
 - `settings`, `geotagger`, `feedback`, `release`, `analytics` — settings window and auxiliary features
 - `view` — reusable UI controls, windows, themes; `util`, `io` — general helpers

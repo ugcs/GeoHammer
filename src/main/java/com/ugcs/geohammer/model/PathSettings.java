@@ -19,23 +19,12 @@ public class PathSettings {
 
     private static final String SCRIPTS_FOLDER_KEY = "userScripts";
 
-    private static final String PYTHON_KEY = "python";
-
     private static final String PATH_KEY = "path";
 
     private final Settings settings;
 
     public PathSettings(Settings settings) {
         this.settings = Check.notNull(settings);
-    }
-
-    // null when not set: the interpreter is then looked up in the system
-    public @Nullable String getPythonExecutable() {
-        return settings.getString(PYTHON_KEY, PATH_KEY);
-    }
-
-    public void setPythonExecutable(@Nullable String path) {
-        settings.setValue(PYTHON_KEY, PATH_KEY, path);
     }
 
     public Path getUserTemplatesPath() {

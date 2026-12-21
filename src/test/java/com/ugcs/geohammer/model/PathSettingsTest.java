@@ -14,8 +14,6 @@ import com.ugcs.geohammer.util.UserPaths;
 
 class PathSettingsTest {
 
-    private static final String PYTHON_GROUP = "python";
-
     private static final String USER_TEMPLATES_GROUP = "userTemplates";
 
     private static final String USER_SCRIPTS_GROUP = "userScripts";
@@ -34,21 +32,9 @@ class PathSettingsTest {
 
     @BeforeEach
     void setUp() {
-        settings.setValue(PYTHON_GROUP, PATH_KEY, null);
         settings.setValue(USER_TEMPLATES_GROUP, PATH_KEY, null);
         settings.setValue(USER_SCRIPTS_GROUP, PATH_KEY, null);
         pathSettings = new PathSettings(settings);
-    }
-
-    @Test
-    void storesPythonExecutable() {
-        pathSettings.setPythonExecutable("/usr/bin/python3");
-
-        assertEquals("/usr/bin/python3", pathSettings.getPythonExecutable());
-
-        pathSettings.setPythonExecutable("");
-
-        assertNull(pathSettings.getPythonExecutable());
     }
 
     @Test

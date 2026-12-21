@@ -19,3 +19,29 @@ Material Icons
   Source: https://github.com/google/material-design-icons
   License: Apache License, Version 2.0
            https://www.apache.org/licenses/LICENSE-2.0
+
+Python runtime
+  The Python interpreter that runs the scripts, built by python-build-standalone
+  (https://github.com/astral-sh/python-build-standalone). Full license texts
+  are in THIRD-PARTY-LICENSES.txt.
+
+  CPython 3.14          Python Software Foundation License Version 2
+                        https://www.python.org
+  OpenSSL               Apache License, Version 2.0
+  SQLite                Public domain
+  libffi                MIT License
+  Expat                 MIT License
+  zlib, zlib-ng         zlib License
+  bzip2                 bzip2 License
+  XZ Utils (liblzma)    BSD Zero Clause License
+  mpdecimal             BSD 2-Clause License
+  libuuid               BSD 3-Clause License
+  libedit               BSD 3-Clause License (Linux)
+  ncurses               X11 License (Linux)
+  Jep 4.4.0             zlib/libpng License
+                        https://github.com/ninia/jep
+  pip                   MIT License; its vendored packages are under the MIT,
+                        BSD, ISC, PSF, Apache 2.0 and MPL 2.0 licenses, with
+                        their texts inside the bundled pip package
+  Microsoft Visual C++ Runtime (Windows)
+                        Microsoft Software License Terms

@@ -50,7 +50,10 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
   after changing rows/traces (`Model.reload` does it).
 - **Undo**: `UndoModel` holds a bounded stack of `UndoFrame`s, each a list of per-file `FileSnapshot`s (row data or
   meta + optionally raw traces, spilled to temp files). Restoring a snapshot restores data, aux elements and version.
-  Take the snapshot before mutating. Series filters are intentionally not undoable (they add new columns).
+  Take the snapshot before mutating. A frame has an `origin` when all its files were locked with that origin
+  (`SgyFile.withLock(files, origin, action)`); `UndoModel.undo(origin)` undoes the top frame only if it has that
+  origin, which is how a caller undoes its own last modification. Series filters are intentionally not undoable (they
+  add new columns).
 - **Model** (`Model`) is the central state: open files and their charts, current file, map viewport (`MapField`),
   selected traces, flags. Most components get it injected.
 - **Charts**: `Chart` builds every chart's root: a shared `ChartHeader` (close button, file name, eye toggle; a double
@@ -66,9 +69,12 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
 - **Reopening**: opening a file that is already open never creates a second instance. `Loader` reads a fresh instance,
   then on the FX thread `Model.initChart` closes the open one (`Model.closeFile`, so per-file state is dropped) and
   puts the fresh chart in its place. Discarding unsaved changes is confirmed by the user (explicitly chosen files only).
+  `Api.openFile` differs: it shows no dialogs, waits until the file is open, so it is never called from the FX
+  thread, and only selects a file that is already open.
 - **Closing**: `Model.removeChart` then `Model.closeFile`. `FileClosedEvent` is only a notification published after the
   file left the model; listeners drop their own state and never close files themselves.
-- **Locking** (`SgyFile.withLock`) and optimistic version checks are used only by the MCP layer; UI paths do not lock.
+- **Locking** (`SgyFile.withLock`, in the API `Api.withLock`; a lock may carry an origin, the name of its caller) and
+  optimistic version checks (`FileSummary.version`) are used only by the MCP layer; UI paths do not lock.
 
 # Runtime
 
@@ -114,6 +120,35 @@ publishing thread; listeners that touch UI must tolerate non-FX publishers. Find
 - `WhatChanged(Change)` — generic invalidation. Key values: `justdraw` (repaint), `traceCut` (trace set changed),
   `traceValues` (sample values changed), `traceSelected`, `mapscroll`/`mapzoom`, `csvDataZoom`, `updateButtons`.
 
+# API
+
+`Api` is the public facade of the app operations. Operations on one open file are in its inner class `Api.FileApi`,
+which `Api.getFile` and `Api.openFile` return, and operations on one series of a file are in `Api.SeriesApi`, which
+`FileApi.getSeries` returns: `api.getFile("1.csv").getSeries("TMI").getStats()`. An open file is addressed by a string,
+its file name or absolute path (`name` and `path` of `FileSummary`). A `FileApi` keeps the path and a `SeriesApi` the
+path and the series name; every call finds the open file through `FileService.resolveFile`, which fails with the list of
+open files when there is no such open file. Methods take explicit arguments and never expose model or service classes
+(`SgyFile`, `GeoData`, `SurveySampling`): they take and return API-level classes of the `api.domain` package, records
+such as `FileSummary`, `Line`, `SeriesSummary`, `SeriesStats`, `GridSummary`, `GridFilter`, `ScriptSchema` and enums
+such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A script is addressed by its file name:
+`Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
+files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
+Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
+MCP tools do.
+
+Checks and conversions are written in the API methods; logic large enough to stand apart goes to a service of the
+`api.service` package (`FileService`, `MarkService`, `SeriesService`, `CsvService`, `GprService`, `ImageService`,
+`ScriptService`), which works on model classes and is called only by `Api`. Logic shared with a control goes into a
+service outside `api`. API methods are called from any thread: a method runs its UI work on the FX thread through
+`Tasks` and waits for it, so callers never hop themselves; a method that waits for background work (`openFile`) is never
+called from the FX thread.
+
+Allowed calls: mcp → api, api → service, api → control (chart, map layer), control → service. Controls and services
+never call `api` or `mcp`. Toolbar buttons do not go through the API yet: they call services directly and check
+availability themselves. MCP tools call `Api` only, and `McpTools` locks files through it; the session id is the lock
+origin, so `Api.undo(origin)` undoes only what the session did; `McpSession` keeps by file path the version its client
+last read.
+
 # Recipes
 
 **Change file data and refresh**
@@ -142,9 +177,19 @@ own directory first, then the user templates folder, then the app `templates/` f
 wins. No match opens the template editor when interactive, otherwise fails. User templates are never saved into the
 app folder.
 
+**Add an API operation**
+Add the operation to `Api`, to `FileApi` or `SeriesApi` when it works on a file or a series; logic too large for the API
+method goes to the matching service of `api.service`. If it needs logic shared with a control, put the logic into a
+service outside `api` first.
+
 **Add an MCP tool**
 Extend `McpTool` (`getName`, `buildSchema`, `invoke`; override `modifiesFiles()` for writes), register it in the
-`McpTools` constructor. Describe tools for agents without source access; reference other tools as `{{tool_name}}`.
+`McpTools` constructor. A tool gets app state and operations from `Api`, adding the missing methods there, and only
+converts arguments and results to and from JSON; its `file` argument (a name or a full path) is passed to
+`Api.getFile` as is. Results are JSON built by `McpAssemblers`: a tool that changes a file, a series or GPR samples
+returns the summary of what it changed, as the matching get tool does, and puts other values next to it under
+snake_case keys; a change that does not show in a summary (marks) returns only such values. Describe tools for
+agents without source access; reference other tools as `{{tool_name}}`.
 Locking, version checks and undo tracking are handled by `McpTools.callTool`.
 
 # Packages
@@ -154,8 +199,9 @@ Locking, version checks and undo tracking are handled by `McpTools.callTool`.
 - `map` — map view and layers (track, grid, satellite, radar, quality); layer drawing colors live in `MapColors`
 - `model` — `Model`, events, undo, templates, column schema
 - `service` — gridding, palettes, transforms, GPR processing, quality checks, survey geometry (`SurveyService`:
-  line spacing from the track), Python scripts, tasks
+  line spacing from the track, `SurveySampling` in time), Python scripts, tasks
 - `math` — interpolation, filters, statistics, projections
+- `api` — thin app API over charts and services
 - `mcp` — embedded MCP server (HTTP JSON-RPC on 127.0.0.1) and tools
 - `template` — CSV template editor
 - `settings`, `geotagger`, `feedback`, `release`, `analytics` — settings window and auxiliary features

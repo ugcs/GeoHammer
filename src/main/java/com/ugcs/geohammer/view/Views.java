@@ -59,18 +59,7 @@ public final class Views {
     private Views() {
     }
 
-    public static void runNowOrLater(Runnable runnable) {
-        if (runnable == null) {
-            return;
-        }
-        if (Platform.isFxApplicationThread()) {
-            runnable.run();
-        } else {
-            Platform.runLater(runnable);
-        }
-    }
-
-    public static Screen getScreen(Window window) {
+	public static Screen getScreen(Window window) {
         if (window == null) {
             return Screen.getPrimary();
         }

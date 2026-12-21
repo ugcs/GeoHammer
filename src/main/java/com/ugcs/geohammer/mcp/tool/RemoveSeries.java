@@ -2,23 +2,17 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.chart.csv.SensorLineChart;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Column;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.undo.FileSnapshot;
-import com.ugcs.geohammer.model.undo.UndoFrame;
-import com.ugcs.geohammer.model.undo.UndoModel;
 
 public class RemoveSeries extends McpTool {
 
-    private final UndoModel undoModel;
+    private final Api api;
 
-    public RemoveSeries(Model model, UndoModel undoModel) {
-        super(model);
-        this.undoModel = undoModel;
+    public RemoveSeries(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -28,13 +22,15 @@ public class RemoveSeries extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Delete a data series (column) and its values from an open "
-                + "data file. Read-only series (positions, line numbers and other columns parsed "
-                + "from the source file) cannot be deleted. Supports undo.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
-        addProperty(schema, "series", "string", "Name of the series to delete.");
-        schema.withArrayProperty("required").add("series");
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Remove a data series (column) and its values from an open data file. Read-only series "
+                + "(positions, line numbers and other columns parsed from the source file) cannot be deleted. "
+                + "Supports undo. Returns the summary of the file after the change, the same as "
+                + "{{get_file_summary}}. Fails for a file whose type in {{list_files}} is \"gpr\".");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
+        McpAssemblers.addProperty(schema, "series", "string", "Name of the series to delete.");
+        McpAssemblers.addRequired(schema, "series");
         tool.set("inputSchema", schema);
         return tool;
     }
@@ -46,22 +42,9 @@ public class RemoveSeries extends McpTool {
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        String seriesName = requiredString(args, "series");
-        SgyFile dataFile = resolveFile(fileName);
-        SensorLineChart chart = getSensorChart(dataFile);
-        Column column = getColumn(dataFile, seriesName);
-        if (column.isReadOnly()) {
-            throw new IllegalArgumentException("Series is read-only and cannot be deleted: "
-                    + seriesName);
-        }
-        FileSnapshot<? extends SgyFile> snapshot = dataFile.createSnapshot();
-        return text(inFxThread(() -> {
-            chart.removeFileColumn(seriesName);
-            if (snapshot != null) {
-                undoModel.push(new UndoFrame(snapshot));
-            }
-            return "Deleted series " + seriesName;
-        }));
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        Api.SeriesApi series = file.getSeries(McpAssemblers.requireString(args, "series"));
+        series.remove();
+        return McpAssemblers.text(McpAssemblers.fileSummary(file.getSummary()));
     }
 }

@@ -32,6 +32,9 @@ public abstract class SgyFile {
 
 	private final ReentrantLock lock = new ReentrantLock();
 
+	@Nullable
+	private volatile String lockOrigin;
+
 	private volatile long version = lastVersion.incrementAndGet();
 
 	private volatile long savedVersion;
@@ -61,15 +64,15 @@ public abstract class SgyFile {
 		version = lastVersion.incrementAndGet();
 	}
 
-	public boolean isLocked() {
-		return lock.isLocked();
+	public boolean isLockedByOther() {
+		return lock.isLocked() && !lock.isHeldByCurrentThread();
 	}
 
-	public boolean isLockedByCurrentThread() {
-		return lock.isHeldByCurrentThread();
+	public @Nullable String getLockOrigin() {
+		return lockOrigin;
 	}
 
-	private void acquireLock() {
+	private void acquireLock(@Nullable String origin) {
 		boolean acquired;
 		try {
 			acquired = lock.tryLock(LOCK_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -80,16 +83,23 @@ public abstract class SgyFile {
 		if (!acquired) {
 			throw new FileLockedException(file);
 		}
+		// a nested lock keeps the origin of the outer one
+		if (lock.getHoldCount() == 1) {
+			lockOrigin = origin;
+		}
 	}
 
 	private void releaseLock() {
+		if (lock.getHoldCount() == 1) {
+			lockOrigin = null;
+		}
 		lock.unlock();
 	}
 
 	public <T> T withLock(Callable<T> action) throws Exception {
 		Check.notNull(action);
 
-		acquireLock();
+		acquireLock(null);
 		try {
 			return action.call();
 		} finally {
@@ -97,15 +107,17 @@ public abstract class SgyFile {
 		}
 	}
 
-	// locks all files or none of them
-	public static <T> T withLock(Collection<? extends SgyFile> files, Callable<T> action) throws Exception {
+	// locks all files or none of them; the undo frames of the changes made to the files
+	// under the lock get the origin
+	public static <T> T withLock(Collection<? extends SgyFile> files, @Nullable String origin,
+			Callable<T> action) throws Exception {
 		Check.notNull(files);
 		Check.notNull(action);
 
 		List<SgyFile> locked = new ArrayList<>(files.size());
 		try {
 			for (SgyFile file : files) {
-				file.acquireLock();
+				file.acquireLock(origin);
 				locked.add(file);
 			}
 			return action.call();

@@ -2,19 +2,17 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.TraceFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.TraceTransform;
 
 public class CropGprSamples extends McpTool {
 
-    private final TraceTransform traceTransform;
+    private final Api api;
 
-    public CropGprSamples(Model model, TraceTransform traceTransform) {
-        super(model);
-        this.traceTransform = traceTransform;
+    public CropGprSamples(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -24,15 +22,17 @@ public class CropGprSamples extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Crop the sample (time/depth) range of an open GPR file: keeps "
-                + "samples [offset, offset + length) of every trace and discards the rest. "
-                + "Use to cut away ringing at the top or noise below the depth of interest. "
-                + "Supports undo.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
-        addProperty(schema, "offset", "integer", "First sample index to keep, 0-based.");
-        addProperty(schema, "length", "integer", "Number of samples to keep.");
-        schema.withArrayProperty("required").add("offset").add("length");
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Crop the sample (time/depth) range of an open GPR file: keeps samples [start, start + count) "
+                + "of every trace and discards the rest. Use to cut away ringing at the top or noise below the "
+                + "depth of interest. Supports undo. Returns the summary of the file after the change, the same as "
+                + "{{get_gpr_summary}}, with the resulting num_samples. Fails for a file whose type in "
+                + "{{list_files}} is not \"gpr\".");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
+        McpAssemblers.addProperty(schema, "start", "integer", "First sample index to keep, 0-based.");
+        McpAssemblers.addProperty(schema, "count", "integer", "Number of samples to keep.");
+        McpAssemblers.addRequired(schema, "start", "count");
         tool.set("inputSchema", schema);
         return tool;
     }
@@ -44,26 +44,10 @@ public class CropGprSamples extends McpTool {
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        int offset = args.path("offset").asInt(-1);
-        int length = args.path("length").asInt(-1);
-        if (offset < 0 || length < 1) {
-            throw new IllegalArgumentException("offset must be non-negative and length positive");
-        }
-        TraceFile traceFile = resolveGprFile(fileName);
-        if (traceFile.getMeta() == null) {
-            throw new IllegalArgumentException("File does not support sample cropping "
-                    + "(it has no metadata sidecar)");
-        }
-        int samples = traceFile.maxSamples();
-        if (offset >= samples) {
-            throw new IllegalArgumentException("offset " + offset + " is out of bounds, "
-                    + "traces have " + samples + " samples");
-        }
-        return text(inFxThread(() -> {
-            traceTransform.cropGprSamples(traceFile, offset, length);
-            return "Cropped traces to samples [" + offset + ", "
-                    + Math.min(offset + length, samples) + ")";
-        }));
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        int start = McpAssemblers.requireInt(args, "start");
+        int count = McpAssemblers.requireInt(args, "count");
+        file.cropGprSamples(start, count);
+        return McpAssemblers.text(McpAssemblers.gprSummary(file.getGprSummary()));
     }
 }

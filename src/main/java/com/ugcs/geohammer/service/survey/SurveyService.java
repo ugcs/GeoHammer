@@ -6,8 +6,10 @@ import com.ugcs.geohammer.math.SphericalMercator;
 import com.ugcs.geohammer.model.ColumnSchema;
 import com.ugcs.geohammer.model.Semantic;
 import com.ugcs.geohammer.util.Nulls;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.OptionalDouble;
@@ -65,5 +67,46 @@ public class SurveyService {
             y = Arrays.copyOf(y, n);
         }
         return LineSpacing.estimate(x, y);
+    }
+
+    public @Nullable SurveySampling getSampling(SgyFile file) {
+        if (file == null) {
+            return null;
+        }
+		List<GeoData> values = Nulls.toEmpty(file.getGeoData());
+        if (values.isEmpty()) {
+            return null;
+        }
+
+        Long startTime = null;
+        Long endTime = null;
+        int numPositions = 0;
+        Double lastLatitude = null;
+        Double lastLongitude = null;
+        for (GeoData value : values) {
+            Long timestamp = value.getTimestamp();
+            if (timestamp != null) {
+                if (startTime == null) {
+                    startTime = timestamp;
+                }
+                endTime = timestamp;
+            }
+            Double latitude = value.getLatitude();
+            Double longitude = value.getLongitude();
+            if (latitude != null && longitude != null
+                    && (!latitude.equals(lastLatitude) || !longitude.equals(lastLongitude))) {
+                numPositions++;
+                lastLatitude = latitude;
+                lastLongitude = longitude;
+            }
+        }
+        if (startTime == null || endTime < startTime) {
+            return null;
+        }
+        return new SurveySampling(
+                Instant.ofEpochMilli(startTime),
+                Instant.ofEpochMilli(endTime),
+                values.size(),
+                numPositions);
     }
 }

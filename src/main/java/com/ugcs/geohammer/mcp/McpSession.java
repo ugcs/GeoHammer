@@ -1,16 +1,10 @@
 package com.ugcs.geohammer.mcp;
 
-import com.ugcs.geohammer.format.SgyFile;
-import com.ugcs.geohammer.model.undo.UndoFrame;
-import com.ugcs.geohammer.model.undo.UndoModel;
 import com.ugcs.geohammer.util.Check;
-import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -20,12 +14,8 @@ public class McpSession {
 
     private volatile Instant lastActive;
 
-    // file versions as last read by the session; identity keys,
-    // as the file hash depends on its path that changes on save as
-    private final IdentityHashMap<SgyFile, Long> readVersions = new IdentityHashMap<>();
-
-    // undo frames of the modifications made by the session, latest last
-    private final Deque<UndoFrame> undoFrames = new ArrayDeque<>();
+    // file versions as last read by the session, by file path
+    private final Map<String, Long> readVersions = new HashMap<>();
 
     // tools/call requests in progress by request id
     private final Map<String, McpCall> calls = new ConcurrentHashMap<>();
@@ -65,35 +55,26 @@ public class McpSession {
         }
     }
 
-    public synchronized void trackRead(SgyFile file) {
-        readVersions.put(file, file.getVersion());
+    public synchronized void trackRead(String path, long version) {
+        readVersions.put(path, version);
     }
 
     // a file the session has not read yet can be written without a check
-    public synchronized void checkWrite(SgyFile file) {
-        Long readVersion = readVersions.get(file);
-        if (readVersion != null && readVersion != file.getVersion()) {
-            throw new FileModifiedException(file.getFile());
+    public synchronized void checkWrite(String path, long version) {
+        Long readVersion = readVersions.get(path);
+        if (readVersion != null && readVersion != version) {
+            throw new FileModifiedException(path);
         }
     }
 
-    public synchronized void untrack(SgyFile file) {
-        readVersions.remove(file);
+    public synchronized void removeFile(String path) {
+        readVersions.remove(path);
     }
 
-    public synchronized void pushUndoFrame(UndoFrame frame, UndoModel undoModel) {
-        removeStaleUndoFrames(undoModel);
-        undoFrames.addLast(frame);
-    }
-
-    public synchronized @Nullable UndoFrame peekUndoFrame(UndoModel undoModel) {
-        removeStaleUndoFrames(undoModel);
-        return undoFrames.peekLast();
-    }
-
-    // frames no longer in the undo stack: undone, evicted by the undo depth
-    // or removed with a closed file
-    public synchronized void removeStaleUndoFrames(UndoModel undoModel) {
-        undoFrames.removeIf(frame -> !undoModel.contains(frame));
+    public synchronized void renameFile(String path, String newPath) {
+        Long readVersion = readVersions.remove(path);
+        if (readVersion != null) {
+            readVersions.put(newPath, readVersion);
+        }
     }
 }

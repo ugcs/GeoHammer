@@ -2,17 +2,17 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.chart.Chart;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import java.io.File;
 
 public class GetChartImage extends McpTool {
 
-    public GetChartImage(Model model) {
-        super(model);
+    private final Api api;
+
+    public GetChartImage(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -22,24 +22,20 @@ public class GetChartImage extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Screenshot of the chart of an open data file "
-                + "as shown in the GeoHammer UI.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Screenshot of the chart of an open file as shown in the GeoHammer UI. Returns the image and "
+                + "file_summary, the summary of the file as in {{get_file_summary}}.");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
         tool.set("inputSchema", schema);
         return tool;
     }
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        SgyFile dataFile = resolveFile(fileName);
-        Chart chart = model.getChart(dataFile);
-        if (chart == null) {
-            throw new IllegalArgumentException("File has no chart");
-        }
-        File file = dataFile.getFile();
-        String caption = "Chart of " + (file != null ? file.getName() : "file");
-        return inFxThread(() -> image(snapshotNode(chart.getRootNode()), caption));
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        ObjectNode result = McpAssemblers.newNode();
+        result.set("file_summary", McpAssemblers.fileSummary(file.getSummary()));
+        return McpAssemblers.textWithImage(result, file.getChartImage());
     }
 }

@@ -2,16 +2,18 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.AppContext;
+import com.fasterxml.jackson.databind.node.TextNode;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import javafx.scene.Node;
 
 public class GetScreenshot extends McpTool {
 
-    public GetScreenshot(Model model) {
-        super(model);
+    private final Api api;
+
+    public GetScreenshot(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -21,20 +23,14 @@ public class GetScreenshot extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Screenshot of the whole GeoHammer window: "
+        ObjectNode tool = McpAssemblers.descriptor(getName(), "Screenshot of the whole GeoHammer window: "
                 + "map, charts and tool panels as the user sees them.");
-        tool.set("inputSchema", objectSchema());
+        tool.set("inputSchema", McpAssemblers.objectSchema());
         return tool;
     }
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        return inFxThread(() -> {
-            if (AppContext.stage == null || AppContext.stage.getScene() == null) {
-                throw new IllegalStateException("Application window is not available");
-            }
-            Node root = AppContext.stage.getScene().getRoot();
-            return image(snapshotNode(root), "GeoHammer window");
-        });
+        return McpAssemblers.textWithImage(TextNode.valueOf("GeoHammer window"), api.getScreenshot());
     }
 }

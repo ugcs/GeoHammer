@@ -3,18 +3,18 @@ package com.ugcs.geohammer.mcp.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.api.domain.Line;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.IndexRange;
-import com.ugcs.geohammer.model.Model;
-
-import java.util.Map;
 
 public class ListLines extends McpTool {
 
-    public ListLines(Model model) {
-        super(model);
+    private final Api api;
+
+    public ListLines(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -24,27 +24,22 @@ public class ListLines extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("List survey lines of an open data file "
-                + "with their point index ranges.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "List survey lines of an open file. Returns for each line its index and its range of value "
+                + "indices: start, end (exclusive) and count.");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
         tool.set("inputSchema", schema);
         return tool;
     }
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        SgyFile dataFile = resolveFile(fileName);
-        ArrayNode lines = mapper.createArrayNode();
-        for (Map.Entry<Integer, IndexRange> entry : dataFile.getLineRanges().entrySet()) {
-            IndexRange range = entry.getValue();
-            ObjectNode node = lines.addObject();
-            node.put("line", entry.getKey());
-            node.put("from", range.from());
-            node.put("to", range.to());
-            node.put("points", range.to() - range.from());
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        ArrayNode result = McpAssemblers.newArrayNode();
+        for (Line line : file.listLines()) {
+            result.add(McpAssemblers.line(line));
         }
-        return text(toJson(lines));
+        return McpAssemblers.text(result);
     }
 }

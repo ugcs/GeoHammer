@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.ugcs.geohammer.api.Api;
 import com.ugcs.geohammer.mcp.tool.FilterSeries;
+import com.ugcs.geohammer.mcp.tool.GetApiReference;
 import com.ugcs.geohammer.mcp.tool.RemoveMarks;
 import com.ugcs.geohammer.mcp.tool.CreateScript;
 import com.ugcs.geohammer.mcp.tool.CreateSeries;
@@ -39,6 +40,7 @@ import com.ugcs.geohammer.mcp.tool.RemoveGprBackground;
 import com.ugcs.geohammer.mcp.tool.RemoveSeries;
 import com.ugcs.geohammer.mcp.tool.BuildGrid;
 import com.ugcs.geohammer.mcp.tool.RunScript;
+import com.ugcs.geohammer.mcp.tool.RunScriptCode;
 import com.ugcs.geohammer.mcp.tool.SelectFile;
 import com.ugcs.geohammer.mcp.tool.SelectSeries;
 import com.ugcs.geohammer.mcp.tool.SetGridFilter;
@@ -114,6 +116,8 @@ public class McpTools {
         register(new GetScriptCode(api));
         register(new RunScript(api));
         register(new CreateScript(api));
+        register(new RunScriptCode(api));
+        register(new GetApiReference(api));
     }
 
     private void register(McpTool tool) {

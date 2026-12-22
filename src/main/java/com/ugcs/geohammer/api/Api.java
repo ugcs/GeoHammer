@@ -54,10 +54,14 @@ import com.ugcs.geohammer.service.gridding.GriddingSettings;
 import com.ugcs.geohammer.service.palette.PaletteType;
 import com.ugcs.geohammer.service.palette.SpectrumType;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.source.DataSource;
+import com.ugcs.geohammer.service.script.source.ScriptContext;
+import com.ugcs.geohammer.service.script.source.ScriptSource;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.service.survey.SurveyService;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Nulls;
+import com.ugcs.geohammer.util.Resources;
 import com.ugcs.geohammer.util.Result;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Tasks;
@@ -68,7 +72,9 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Array;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +88,8 @@ public class Api {
 
 	// zoom at which a crop polygon is projected to screen coordinates
 	private static final int CROP_ZOOM = 28;
+
+	private static final String API_REFERENCE_PATH = "api-reference.md";
 
 	private final Model model;
 
@@ -177,6 +185,13 @@ public class Api {
 	public NDArray<Object> toNdArray(Object data, int numRows, int numColumns) {
 		Check.notNull(data);
 		return new NDArray<>(data, numRows, numColumns);
+	}
+
+	// reference of this API for the authors of embedded scripts, in Markdown
+	public String getApiReference() throws IOException {
+		try (InputStream in = Resources.get(API_REFERENCE_PATH)) {
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+		}
 	}
 
 	// PNG image of the app window as it is shown
@@ -325,6 +340,21 @@ public class Api {
 				Assemblers.fromScriptSchema(schema), code, overwrite);
 		eventSender.send(eventsFactory.createMcpScriptCreatedEvent(script.filename()));
 		return new ScriptApi(script);
+	}
+
+	// runs Python code that is not a stored script inside the app and waits until it finishes;
+	// the code gets the open files as sources, no parameters, and works through script_context.api()
+	public ScriptResult runScriptCode(String code) throws IOException, InterruptedException {
+		List<ScriptSource> sources = new ArrayList<>();
+		for (FileApi file : listFiles()) {
+			sources.add(new DataSource(file.getPath()));
+		}
+		// a script context cannot be built without sources
+		Check.condition(!sources.isEmpty(), "No open files to run script code on");
+
+		ScriptContext context = new ScriptContext(this, sources, Map.of());
+		Result<String> result = scriptService.runScriptCode(code, context);
+		return Assemblers.toScriptResult(result);
 	}
 
 	// types that a script parameter may have

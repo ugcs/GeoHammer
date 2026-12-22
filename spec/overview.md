@@ -138,6 +138,10 @@ such as `FileSummary`, `Line`, `SeriesSummary`, `SeriesStats`, `GridSummary`, `G
 such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A script is addressed by its file name:
 `Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
 files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
+`Api.runScriptCode` runs Python code that is not a stored script: it goes to `JepInterpreter` directly, not through
+`ScriptRunner`, so the run is not one undo step (every changing API call of the code is its own) and is not a task
+in the status bar; the code gets the open files as sources and no parameters. `Api.getApiReference` returns the
+reference of the API for script authors, the resource `api-reference.md`.
 Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
 MCP tools do. Bulk numbers (series values, mark indices, GPR samples) are taken and returned as primitive arrays
 (`double[]`, `int[]`, `double[][]`), with NaN for an empty value. In a script `Api.toNdArray` turns a returned array
@@ -188,7 +192,7 @@ app folder.
 **Add an API operation**
 Add the operation to `Api`, to `FileApi` or `SeriesApi` when it works on a file or a series; logic too large for the API
 method goes to the matching service of `api.service`. If it needs logic shared with a control, put the logic into a
-service outside `api` first.
+service outside `api` first. Describe an operation that a script may call in `src/main/resources/api-reference.md`.
 
 **Add an MCP tool**
 Extend `McpTool` (`getName`, `buildSchema`, `invoke`; override `modifiesFiles()` for writes), register it in the

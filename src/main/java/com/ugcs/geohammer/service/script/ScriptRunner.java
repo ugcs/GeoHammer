@@ -9,6 +9,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Consumer;
 
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.TraceFile;
@@ -66,11 +67,12 @@ public class ScriptRunner {
 		this.executor = executor;
 	}
 
-	public CompletableFuture<String> submit(List<SgyFile> sgyFiles, ScriptMetadata metadata,
-	                                       Map<String, String> params) {
+	public CompletableFuture<Void> submit(List<SgyFile> sgyFiles, ScriptMetadata metadata,
+	                                     Map<String, String> params, Consumer<String> onOutput) {
 		Check.notNull(sgyFiles);
 		Check.notNull(metadata);
 		Check.notNull(params);
+		Check.notNull(onOutput);
 		// embedded scripts share one thread: the calling script would wait for itself
 		if (metadata.embedded() && embeddedExecutor.isCalledByScript()) {
 			throw new IllegalStateException("Script '" + metadata.displayName()
@@ -83,9 +85,10 @@ public class ScriptRunner {
 		} catch (ScriptExecutionException e) {
 			return CompletableFuture.failedFuture(e);
 		}
-		CompletableFuture<String> future = Tasks.submitCompletable(executor, () -> {
+		CompletableFuture<Void> future = Tasks.submitCompletable(executor, () -> {
 			try {
-				return executeOnFiles(files, metadata, params);
+				executeOnFiles(files, metadata, params, onOutput);
+				return null;
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 				throw new CancellationException();
@@ -98,10 +101,10 @@ public class ScriptRunner {
 					throw scriptExecutionException;
 				}
 				throw new ScriptExecutionException("Script '" + metadata.displayName() + "' failed: "
-						+ (e.getMessage() != null ? e.getMessage() : e.toString()), "", e);
+						+ (e.getMessage() != null ? e.getMessage() : e.toString()), e);
 			}
 		});
-		future.whenComplete((output, e) -> clearRunning(files, metadata));
+		future.whenComplete((result, e) -> clearRunning(files, metadata));
 		taskService.registerTask(future, buildTaskName(metadata, files));
 		return future;
 	}
@@ -118,46 +121,41 @@ public class ScriptRunner {
 				clearRunning(files, metadata);
 				String fileName = sgyFile.getFile() != null ? " on " + sgyFile.getFile().getName() : "";
 				throw new ScriptExecutionException("Script '" + other.displayName() + "' is still running" + fileName
-						+ "; wait for it to finish and run the script again", "");
+						+ "; wait for it to finish and run the script again");
 			}
 			files.add(sgyFile);
 		}
 		return files;
 	}
 
-	private String executeOnFiles(List<SgyFile> files, ScriptMetadata metadata, Map<String, String> params)
+	private void executeOnFiles(List<SgyFile> files, ScriptMetadata metadata, Map<String, String> params,
+								Consumer<String> onOutput)
 			throws IOException, InterruptedException, DependencyImportException, ScriptExecutionException {
 		File scriptFile = scriptPaths.findScriptFile(metadata.filename()).toFile();
 		dependencies.prepare(metadata, scriptFile);
 		ScriptExecutor scriptExecutor = metadata.embedded() ? embeddedExecutor : externalExecutor;
 		List<UndoSnapshot> snapshots = new ArrayList<>(files.size());
-		StringBuilder output = new StringBuilder();
 		try {
 			for (SgyFile sgyFile : files) {
 				if (Thread.interrupted()) {
 					throw new InterruptedException();
 				}
-				String fileOutput = executeOnFile(scriptExecutor, sgyFile, scriptFile, metadata, params, snapshots);
-				if (!output.isEmpty() && !fileOutput.isEmpty()) {
-					output.append(System.lineSeparator());
-				}
-				output.append(fileOutput);
+				executeOnFile(scriptExecutor, sgyFile, scriptFile, metadata, params, onOutput, snapshots);
 			}
 		} finally {
 			if (!snapshots.isEmpty()) {
 				undoModel.push(new UndoFrame(snapshots));
 			}
 		}
-		return output.toString();
 	}
 
-	private String executeOnFile(ScriptExecutor executor, SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-								 Map<String, String> params, List<UndoSnapshot> snapshots)
+	private void executeOnFile(ScriptExecutor executor, SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+							   Map<String, String> params, Consumer<String> onOutput, List<UndoSnapshot> snapshots)
 			throws InterruptedException, ScriptExecutionException {
 		long version = sgyFile.getVersion();
 		FileSnapshot<?> snapshot = createSnapshot(sgyFile, metadata);
 		try {
-			return executor.execute(sgyFile, scriptFile, metadata, params);
+			executor.execute(sgyFile, scriptFile, metadata, params, onOutput);
 		} finally {
 			if (sgyFile.getVersion() == version) {
 				snapshot.discard();

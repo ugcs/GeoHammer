@@ -20,7 +20,6 @@ import com.ugcs.geohammer.service.script.source.ScriptContext;
 import com.ugcs.geohammer.service.script.source.ScriptSource;
 import com.ugcs.geohammer.service.script.source.TemporaryCopyService;
 import com.ugcs.geohammer.util.Check;
-import com.ugcs.geohammer.view.status.Status;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
@@ -39,9 +38,7 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 	private final EventsFactory eventsFactory;
 
 	public EmbeddedScriptExecutor(JepInterpreter jepInterpreter, ObjectProvider<Api> apiProvider,
-			TemporaryCopyService temporaryCopyService, EventSender eventSender, EventsFactory eventsFactory,
-			Status status) {
-		super(status);
+			TemporaryCopyService temporaryCopyService, EventSender eventSender, EventsFactory eventsFactory) {
 		this.jepInterpreter = jepInterpreter;
 		this.apiProvider = apiProvider;
 		this.temporaryCopyService = temporaryCopyService;
@@ -54,7 +51,7 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 	}
 
 	@Override
-	protected void execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+	protected void runScript(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
 			Map<String, String> parameters, Consumer<String> onOutput)
 			throws IOException, InterruptedException, ScriptValidationException {
 		Check.notNull(sgyFile);

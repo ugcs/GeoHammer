@@ -543,7 +543,7 @@ have SHALL fail before the script starts.
 ### Requirement: Embedded script output and errors
 
 Text an embedded script prints, from any of its threads, SHALL be shown in the status bar line by line while the
-script runs, as for command-line scripts. Text printed after the script ended SHALL NOT be shown. When the script
+script started from the script panel runs, as for command-line scripts. Text printed after the script ended SHALL NOT be shown. When the script
 fails, the error SHALL name the script and show the Python exception type and message after the lines the script
 printed, and the application log SHALL contain the failure with the Python stack.
 

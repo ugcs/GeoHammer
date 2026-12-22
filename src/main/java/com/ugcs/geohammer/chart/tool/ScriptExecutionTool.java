@@ -13,6 +13,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 import com.ugcs.geohammer.chart.Chart;
 import com.ugcs.geohammer.chart.csv.SensorLineChart;
@@ -424,11 +425,21 @@ public class ScriptExecutionTool extends FilterToolView {
 		}
 
 		disableAndShowProgress();
-		scriptRunner.submit(files, scriptMetadata, parameters)
-				.whenComplete((output, e) -> Platform.runLater(() -> onRunFinished(scriptMetadata, files, e)));
+		List<String> output = new ArrayList<>();
+		Consumer<String> onOutput = line -> {
+			output.add(line);
+			// a cancelled embedded script keeps printing until it ends
+			boolean isRunning = scriptMetadata.equals(scriptRunner.getRunningScript(files.getFirst()));
+			if (isRunning && !line.isEmpty()) {
+				status.showMessage(line, scriptMetadata.displayName());
+			}
+		};
+		scriptRunner.submit(files, scriptMetadata, parameters, onOutput)
+				.whenComplete((result, e) -> Platform.runLater(() -> onRunFinished(scriptMetadata, files, output, e)));
 	}
 
-	private void onRunFinished(ScriptMetadata metadata, List<SgyFile> files, @Nullable Throwable error) {
+	private void onRunFinished(ScriptMetadata metadata, List<SgyFile> files, List<String> output,
+	                           @Nullable Throwable error) {
 		// the files of the run may still be marked as running when it notifies
 		if (files.contains(selectedFile)) {
 			enableAndHideProgress();
@@ -437,17 +448,16 @@ public class ScriptExecutionTool extends FilterToolView {
 		}
 		switch (error) {
 			case null -> status.showMessage("Script executed successfully.", metadata.displayName());
-			case CancellationException e -> {
-			}
+			case CancellationException e -> status.showMessage("Script cancelled.", metadata.displayName());
 			case ScriptExecutionException e -> Dialogs.showError("Script Execution Error",
-					e.getMessage() + System.lineSeparator() + getLastLines(e.getOutput(), MAX_ERROR_OUTPUT_LINES));
+					e.getMessage() + System.lineSeparator() + getLastLines(output));
 			default -> Dialogs.showError("Script Execution Error", error);
 		}
 	}
 
-	private static String getLastLines(String text, int count) {
-		List<String> lines = text.lines().toList();
-		return String.join(System.lineSeparator(), lines.subList(Math.max(0, lines.size() - count), lines.size()));
+	private static String getLastLines(List<String> lines) {
+		int start = Math.max(0, lines.size() - MAX_ERROR_OUTPUT_LINES);
+		return String.join(System.lineSeparator(), lines.subList(start, lines.size()));
 	}
 
 	private Map<String, String> extractScriptParams() {

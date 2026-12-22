@@ -183,15 +183,18 @@ public class ScriptService {
     public Result<String> runScript(ScriptMetadata script, Map<String, String> parameters, List<SgyFile> files) {
         checkRun(script, parameters, files);
 
-        Future<String> future = scriptRunner.submit(files, script, Nulls.toEmpty(parameters));
+        StringBuilder output = new StringBuilder();
+        Future<Void> future = scriptRunner.submit(files, script, Nulls.toEmpty(parameters),
+                line -> appendOutput(output, line));
         Result<String> result;
         try {
-            result = Result.success(getOutputTail(Tasks.awaitCompletion(future)));
+            Tasks.awaitCompletion(future);
+            result = Result.success(getOutputTail(output));
         } catch (CompletionException e) {
             if (!(e.getCause() instanceof ScriptExecutionException error)) {
                 throw e;
             }
-            result = new Result<>(getOutputTail(error.getOutput()), error);
+            result = new Result<>(getOutputTail(output), error);
         } finally {
             // an interruption of the calling thread cancels the run
             future.cancel(true);
@@ -201,10 +204,17 @@ public class ScriptService {
         return result;
     }
 
-    private static String getOutputTail(String output) {
+    private static void appendOutput(StringBuilder output, String line) {
+        output.append(line).append('\n');
+        if (output.length() > 2 * MAX_OUTPUT_LENGTH) {
+            output.delete(0, output.length() - MAX_OUTPUT_LENGTH);
+        }
+    }
+
+    private static String getOutputTail(StringBuilder output) {
         String tail = output.length() > MAX_OUTPUT_LENGTH
                 ? "..." + output.substring(output.length() - MAX_OUTPUT_LENGTH)
-                : output;
+                : output.toString();
         return tail.strip();
     }
 }

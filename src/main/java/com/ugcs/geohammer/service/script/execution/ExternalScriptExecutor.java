@@ -19,7 +19,6 @@ import com.ugcs.geohammer.service.script.source.TemporaryCopyService;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Command;
 import com.ugcs.geohammer.util.CommandExecutor;
-import com.ugcs.geohammer.view.status.Status;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -39,8 +38,7 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 
 	public ExternalScriptExecutor(CommandExecutor commandExecutor, PythonEnvironment pythonEnvironment,
 	                             ScriptPaths scriptPaths, TemporaryCopyService temporaryCopyService,
-	                             EventSender eventSender, EventsFactory eventsFactory, Status status) {
-		super(status);
+	                             EventSender eventSender, EventsFactory eventsFactory) {
 		this.commandExecutor = commandExecutor;
 		this.pythonEnvironment = pythonEnvironment;
 		this.scriptPaths = scriptPaths;
@@ -50,7 +48,7 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 	}
 
 	@Override
-	protected void execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+	protected void runScript(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
 			Map<String, String> parameters, Consumer<String> onOutput)
 			throws IOException, InterruptedException, ScriptValidationException {
 		Check.notNull(sgyFile);

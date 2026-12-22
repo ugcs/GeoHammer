@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -61,8 +62,7 @@ class ExternalScriptExecutorTest {
 		ScriptTestSupport.prepareOrSkip(pythonEnvironment);
 		ScriptPaths scriptPaths = new ScriptPaths(directory.resolve("user"), SCRIPTS.toAbsolutePath());
 		scriptExecutor = new ExternalScriptExecutor(new CommandExecutor(executor), pythonEnvironment, scriptPaths,
-				new TemporaryCopyService(null), new IgnoredEvents(), new EventsFactory(),
-				ScriptTestSupport.IGNORED_STATUS);
+				new TemporaryCopyService(null), new IgnoredEvents(), new EventsFactory());
 	}
 
 	@AfterEach
@@ -80,8 +80,8 @@ class ExternalScriptExecutorTest {
 		NmeaFile file = new NmeaFile();
 		file.open(log.toFile());
 
-		List<String> lines = scriptExecutor.execute(file, script.toFile(), metadata, Map.of("line", "0"))
-				.lines().toList();
+		List<String> lines = new CopyOnWriteArrayList<>();
+		scriptExecutor.execute(file, script.toFile(), metadata, Map.of("line", "0"), lines::add);
 
 		assertEquals(pythonEnvironment.getHome().toRealPath(), Path.of(findLine(lines, "prefix=")).toRealPath());
 		assertEquals(SCRIPTS.resolve("script_utils.py").toRealPath(),

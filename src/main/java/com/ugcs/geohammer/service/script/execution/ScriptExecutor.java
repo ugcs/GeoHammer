@@ -10,42 +10,24 @@ import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.script.model.ScriptValidationException;
 import com.ugcs.geohammer.util.CommandExecutionException;
-import com.ugcs.geohammer.view.status.Status;
 
 public abstract class ScriptExecutor {
 
-	private final Status status;
-
-	protected ScriptExecutor(Status status) {
-		this.status = status;
-	}
-
-	public final String execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-	                            Map<String, String> parameters) throws InterruptedException, ScriptExecutionException {
-		StringBuilder output = new StringBuilder();
+	public final void execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+	                          Map<String, String> parameters, Consumer<String> onOutput)
+			throws InterruptedException, ScriptExecutionException {
 		try {
-			execute(sgyFile, scriptFile, metadata, parameters, line -> addOutput(output, line, metadata));
+			runScript(sgyFile, scriptFile, metadata, parameters, onOutput);
 		} catch (InterruptedException e) {
 			throw e;
 		} catch (Exception e) {
-			throw new ScriptExecutionException(buildErrorMessage(metadata, e), output.toString(), e);
+			throw new ScriptExecutionException(buildErrorMessage(metadata, e), e);
 		}
-		return output.toString();
 	}
 
-	protected abstract void execute(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-	                                Map<String, String> parameters, Consumer<String> onOutput)
+	protected abstract void runScript(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
+	                                  Map<String, String> parameters, Consumer<String> onOutput)
 			throws IOException, InterruptedException, ScriptValidationException;
-
-	private void addOutput(StringBuilder output, String line, ScriptMetadata metadata) {
-		if (!output.isEmpty()) {
-			output.append(System.lineSeparator());
-		}
-		output.append(line);
-		if (!line.isEmpty()) {
-			status.showMessage(line, metadata.displayName());
-		}
-	}
 
 	private static String buildErrorMessage(ScriptMetadata metadata, Exception e) {
 		if (e instanceof ScriptValidationException) {

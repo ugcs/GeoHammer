@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -71,6 +72,8 @@ class ScriptRunnerTest {
 	@TempDir
 	Path directory;
 
+	private final List<String> output = new CopyOnWriteArrayList<>();
+
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
 	private final TaskService taskService = new TaskService(event -> {});
@@ -103,11 +106,11 @@ class ScriptRunnerTest {
 		ScriptMetadata metadata = writeScript("print_script.py", "import os\nprint('done')\n");
 		List<SgyFile> files = List.of(openLog("a"), openLog("b"), openLog("c"));
 
-		String result = runner.submit(files, metadata, Map.of("line", "0"))
+		runner.submit(files, metadata, Map.of("line", "0"), output::add)
 				.get(RUN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
 		assertEquals(1, commandExecutor.importChecks.get());
-		assertEquals(String.join(System.lineSeparator(), "done", "done", "done"), result);
+		assertEquals(List.of("done", "done", "done"), output);
 	}
 
 	@Test
@@ -116,13 +119,13 @@ class ScriptRunnerTest {
 				"import os, sys\nprint(os.path.basename(sys.argv[1]))\nsys.exit(1)\n");
 		List<SgyFile> files = List.of(openLog("first"), openLog("second"));
 
-		CompletableFuture<String> future = runner.submit(files, metadata, Map.of("line", "0"));
+		CompletableFuture<Void> future = runner.submit(files, metadata, Map.of("line", "0"), output::add);
 
 		ExecutionException e = assertThrows(ExecutionException.class,
 				() -> future.get(RUN_TIMEOUT_SECONDS, TimeUnit.SECONDS));
-		ScriptExecutionException error = assertInstanceOf(ScriptExecutionException.class, e.getCause());
-		assertTrue(error.getOutput().startsWith("first"), error.getOutput());
-		assertFalse(error.getOutput().contains("second"), error.getOutput());
+		assertInstanceOf(ScriptExecutionException.class, e.getCause());
+		assertEquals(1, output.size());
+		assertTrue(output.getFirst().startsWith("first"), output.getFirst());
 		assertNull(runner.getRunningScript(files.get(1)));
 	}
 
@@ -131,7 +134,7 @@ class ScriptRunnerTest {
 		ScriptMetadata metadata = writeSleepScript();
 		SgyFile file = openLog("a");
 
-		CompletableFuture<String> future = runner.submit(List.of(file), metadata, Map.of("line", "0"));
+		CompletableFuture<Void> future = runner.submit(List.of(file), metadata, Map.of("line", "0"), output::add);
 		awaitStart(future);
 		assertSame(metadata, runner.getRunningScript(file));
 		future.cancel(true);
@@ -146,7 +149,7 @@ class ScriptRunnerTest {
 		ScriptMetadata metadata = writeSleepScript();
 		SgyFile file = openLog("a");
 
-		CompletableFuture<String> future = runner.submit(List.of(file), metadata, Map.of("line", "0"));
+		CompletableFuture<Void> future = runner.submit(List.of(file), metadata, Map.of("line", "0"), output::add);
 		awaitStart(future);
 		Task<?> task = taskService.getTasks().getFirst();
 		taskService.cancelTask(task);
@@ -160,10 +163,10 @@ class ScriptRunnerTest {
 	void busyFileFailsWithoutTask() throws Exception {
 		ScriptMetadata metadata = writeSleepScript();
 		SgyFile file = openLog("a");
-		CompletableFuture<String> running = runner.submit(List.of(file), metadata, Map.of("line", "0"));
+		CompletableFuture<Void> running = runner.submit(List.of(file), metadata, Map.of("line", "0"), output::add);
 		awaitStart(running);
 
-		CompletableFuture<String> skipped = runner.submit(List.of(file), metadata, Map.of("line", "0"));
+		CompletableFuture<Void> skipped = runner.submit(List.of(file), metadata, Map.of("line", "0"), output::add);
 
 		ExecutionException e = assertThrows(ExecutionException.class, skipped::get);
 		assertInstanceOf(ScriptExecutionException.class, e.getCause());
@@ -177,9 +180,9 @@ class ScriptRunnerTest {
 		EventsFactory eventsFactory = new EventsFactory();
 		return new ScriptRunner(
 				new ExternalScriptExecutor(commandExecutor, pythonEnvironment, scriptPaths, temporaryCopyService,
-						new IgnoredEvents(), eventsFactory, ScriptTestSupport.IGNORED_STATUS),
+						new IgnoredEvents(), eventsFactory),
 				new EmbeddedScriptExecutor(new JepInterpreter(pythonEnvironment), null, temporaryCopyService,
-						new IgnoredEvents(), eventsFactory, ScriptTestSupport.IGNORED_STATUS),
+						new IgnoredEvents(), eventsFactory),
 				new ScriptDependencies(commandExecutor, pythonEnvironment, scriptPaths, ScriptTestSupport.IGNORED_STATUS),
 				scriptPaths, null, null, taskService, executor);
 	}
@@ -193,7 +196,7 @@ class ScriptRunnerTest {
 		}
 	}
 
-	private void awaitStart(CompletableFuture<String> future) throws InterruptedException {
+	private void awaitStart(CompletableFuture<Void> future) throws InterruptedException {
 		while (!Files.exists(directory.resolve(STARTED_FLAG))) {
 			assertFalse(future.isDone(), "the script ended before it started sleeping");
 			Thread.sleep(POLL_MILLIS);

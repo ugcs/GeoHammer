@@ -2,42 +2,23 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.api.domain.ScriptResult;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpCall;
 import com.ugcs.geohammer.mcp.McpSession;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.script.ScriptRunner;
-import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.loader.ScriptPaths;
-import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
-import com.ugcs.geohammer.service.script.model.ScriptMetadata;
-import com.ugcs.geohammer.service.script.model.ScriptParameter;
-import com.ugcs.geohammer.service.script.model.ScriptValidationException;
-import com.ugcs.geohammer.util.Templates;
-import java.time.Duration;
-import java.util.LinkedHashMap;
-import java.util.Iterator;
+import com.ugcs.geohammer.mcp.McpTool;
+import com.ugcs.geohammer.util.Nulls;
+
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
-public class RunScript extends ScriptTool {
+public class RunScript extends McpTool {
 
-    // a client aborts a call that stays silent for a few minutes
-    private static final int PROGRESS_INTERVAL_SECONDS = 10;
+    private final Api api;
 
-    private static final int MAX_SCRIPT_OUTPUT_CHARS = 20000;
-
-    private final ScriptRunner scriptRunner;
-
-    public RunScript(Model model, ScriptMetadataLoader scriptMetadataLoader,
-                     ScriptPaths scriptPaths, ScriptRunner scriptRunner) {
-        super(model, scriptMetadataLoader, scriptPaths);
-        this.scriptRunner = scriptRunner;
+    public RunScript(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -47,30 +28,33 @@ public class RunScript extends ScriptTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Run a processing script on an open file and wait for completion. "
-                + "ONLY use when the user explicitly asked for a script to be run, either naming the "
-                + "script or asking to choose an appropriate one. Never replace the regular data tools "
-                + "with a script on your own initiative. "
-                + "The file is saved to a temporary copy in its own format (CSV for CSV files, SEG-Y "
-                + "for GPR files, SVLOG for sonar logs), the script runs on it with the given "
-                + "parameters, the modified copy is loaded back (undoable, the file on disk is not "
-                + "changed) and the captured script output (stdout) is returned. "
-                + "May take minutes on large files; missing Python dependencies are installed "
-                + "automatically on first use.");
-        ObjectNode schema = objectSchema();
-        addProperty(schema, "script", "string",
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Run a processing script on an open file and wait for completion. ONLY use when the user "
+                + "explicitly asked for a script to be run, either naming the script or asking to choose an "
+                + "appropriate one. Never replace the regular data tools with a script on your own initiative. The "
+                + "file is saved to a temporary copy in its own format (CSV for CSV files, SEG-Y for GPR files, "
+                + "SVLOG for sonar logs), the script runs on it with the given parameters and the modified copy is "
+                + "loaded back (undoable, the file on disk is not changed). Returns file_summary, the summary of "
+                + "the file after the run as in {{get_file_summary}}, and script_result: succeeded, output (the "
+                + "captured output of the script (stdout), the tail of a long one; left out when the script "
+                + "printed nothing) and error (the reason of the failure, when succeeded is false). A script that "
+                + "fails does not fail the call. Fails when the script does not apply to the template of the "
+                + "file, a required parameter is not set or a value does not fit its type. May take minutes on "
+                + "large files; missing Python dependencies are installed automatically on first use.");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
+        McpAssemblers.addProperty(schema, "script", "string",
                 "Script file name from {{list_scripts}}, with or without the .py extension.");
-        addFileProperty(schema);
-        ObjectNode scriptParams = addProperty(schema, "params", "object",
+        ObjectNode scriptParams = McpAssemblers.addProperty(schema, "script_parameters", "object",
                 "Script parameters as name-value pairs; see the script's parameter list "
                 + "in {{list_scripts}} for names, types and which are required. Values by type: "
                 + "STRING any text; INTEGER a whole number, DOUBLE a number, both within min/max when "
-                + "given; BOOLEAN true or false; ENUM exactly one of the listed enumValues; "
+                + "given; BOOLEAN true or false; ENUM exactly one of the listed enum_values; "
                 + "COLUMN_NAME a series name of the file from {{list_series}}; LINE_INDEX a line "
-                + "number of the file from {{list_lines}}; FILE_PATH an absolute path of an existing "
+                + "index of the file from {{list_lines}}; FILE_PATH an absolute path of an existing "
                 + "file on this machine, FOLDER_PATH an absolute path of an existing folder.");
         scriptParams.putObject("additionalProperties");
-        schema.withArrayProperty("required").add("script");
+        McpAssemblers.addRequired(schema, "script");
         tool.set("inputSchema", schema);
         return tool;
     }
@@ -82,84 +66,21 @@ public class RunScript extends ScriptTool {
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        return invoke(session, args, new McpCall(null));
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        Api.ScriptApi script = api.getScript(McpAssemblers.requireString(args, "script"));
+        Map<String, String> scriptParameters = Nulls.toEmpty(McpAssemblers.getStringMap(args, "script_parameters"));
+
+        ScriptResult scriptResult = script.run(scriptParameters, List.of(file.getPath()));
+        ObjectNode result = McpAssemblers.newNode();
+        result.set("file_summary", McpAssemblers.fileSummary(file.getSummary()));
+        result.set("script_result", McpAssemblers.scriptResult(scriptResult));
+        return McpAssemblers.text(result);
     }
 
+    // a cancelled call interrupts the thread that waits for the script, which cancels the run
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args, McpCall call) throws Exception {
-        String scriptName = requiredString(args, "script");
-        String fileName = optionalString(args, "file");
-        ScriptMetadata metadata = findScript(scriptName);
-
-        Map<String, String> params = new LinkedHashMap<>();
-        JsonNode paramsNode = args.get("params");
-        if (paramsNode != null && paramsNode.isObject()) {
-            Iterator<Map.Entry<String, JsonNode>> fields = paramsNode.fields();
-            while (fields.hasNext()) {
-                Map.Entry<String, JsonNode> field = fields.next();
-                JsonNode value = field.getValue();
-                params.put(field.getKey(), value.isTextual() ? value.asText() : value.toString());
-            }
-        }
-        for (ScriptParameter parameter : metadata.parameters()) {
-            if (!parameter.isVisible() && params.containsKey(parameter.name())) {
-                throw new IllegalArgumentException("Parameter '" + parameter.name()
-                        + "' is set by GeoHammer and cannot be passed");
-            }
-        }
-        SgyFile dataFile = resolveFile(fileName);
-        if (!metadata.appliesTo(dataFile)) {
-            throw new IllegalArgumentException("Script does not apply to this file: it supports templates "
-                    + metadata.templates() + ", the file's template is " + Templates.getTemplateName(dataFile));
-        }
-
-        try {
-            metadata.validateParameters(params);
-        } catch (ScriptValidationException e) {
-            throw new IllegalArgumentException(e.getMessage());
-        }
-
-        CompletableFuture<String> future = scriptRunner.submit(List.of(dataFile), metadata, params);
-        call.onCancel(() -> future.cancel(true));
-
-        long startTime = System.nanoTime();
-        String output = null;
-        try {
-            while (output == null) {
-                try {
-                    output = future.get(PROGRESS_INTERVAL_SECONDS, TimeUnit.SECONDS);
-                } catch (TimeoutException e) {
-                    Duration elapsed = Duration.ofNanos(System.nanoTime() - startTime);
-                    call.reportProgress(elapsed.toSeconds(), progressMessage(elapsed));
-                }
-            }
-        } catch (InterruptedException e) {
-            future.cancel(true);
-            throw e;
-        } catch (CancellationException e) {
-            throw new IllegalStateException("Script run was cancelled");
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof ScriptExecutionException scriptError) {
-                throw new IllegalStateException("Script failed: " + scriptError.getMessage()
-                        + outputTail(scriptError.getOutput()));
-            }
-            throw e;
-        }
-        return text("Script completed" + outputTail(output));
-    }
-
-    private static String progressMessage(Duration elapsed) {
-        return "Running for " + elapsed.toMinutes() + " min " + elapsed.toSecondsPart() + " s";
-    }
-
-    private static String outputTail(String output) {
-        String text = output.strip();
-        if (text.isEmpty()) {
-            return "";
-        }
-        if (text.length() > MAX_SCRIPT_OUTPUT_CHARS) {
-            text = "..." + text.substring(text.length() - MAX_SCRIPT_OUTPUT_CHARS);
-        }
-        return "\n\nScript output:\n" + text;
+        call.onCancel(Thread.currentThread()::interrupt);
+        return invoke(session, args);
     }
 }

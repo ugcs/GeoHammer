@@ -4,7 +4,7 @@ import com.ugcs.geohammer.Settings;
 import com.ugcs.geohammer.model.event.ThemeSelectedEvent;
 import com.ugcs.geohammer.model.event.WhatChanged;
 import com.ugcs.geohammer.util.Check;
-import com.ugcs.geohammer.view.Views;
+import com.ugcs.geohammer.util.Tasks;
 import javafx.scene.Scene;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -52,7 +52,7 @@ public class ThemeService {
         this.theme = Check.notNull(theme);
         savePreferences();
 
-        Views.runNowOrLater(() -> {
+        Tasks.submitOnFx(() -> {
             scenes.forEach(scene -> applyTheme(scene, theme));
 
             eventPublisher.publishEvent(new ThemeSelectedEvent(this, theme));
@@ -78,7 +78,7 @@ public class ThemeService {
         if (scene == null) {
             return;
         }
-        Views.runNowOrLater(() -> {
+        Tasks.submitOnFx(() -> {
             if (trackChanges) {
                 if (!scenes.add(scene)) {
                     return;
@@ -92,7 +92,7 @@ public class ThemeService {
         if (scene == null) {
             return;
         }
-        Views.runNowOrLater(() -> {
+        Tasks.submitOnFx(() -> {
             scenes.remove(scene);
         });
     }

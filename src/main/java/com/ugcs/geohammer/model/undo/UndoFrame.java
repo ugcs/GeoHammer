@@ -3,6 +3,8 @@ package com.ugcs.geohammer.model.undo;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.model.Model;
 import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.util.Nulls;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -14,10 +16,14 @@ public class UndoFrame {
 
     private final List<UndoSnapshot> snapshots;
 
+    @Nullable
+    private final String origin;
+
     public UndoFrame(List<UndoSnapshot> snapshots) {
         Check.notNull(snapshots);
 
         this.snapshots = snapshots;
+        this.origin = getLockOrigin(snapshots);
     }
 
     public UndoFrame(UndoSnapshot snapshot) {
@@ -25,10 +31,32 @@ public class UndoFrame {
 
         this.snapshots = new ArrayList<>();
         this.snapshots.add(snapshot);
+        this.origin = getLockOrigin(snapshots);
     }
 
     public List<UndoSnapshot> getSnapshots() {
         return snapshots;
+    }
+
+    public @Nullable String getOrigin() {
+        return origin;
+    }
+
+    // lock origin shared by the files of the snapshots; null when a file
+    // has no lock origin or the origins differ
+    private static @Nullable String getLockOrigin(List<UndoSnapshot> snapshots) {
+        String origin = null;
+        for (UndoSnapshot snapshot : snapshots) {
+            if (!(snapshot instanceof FileSnapshot<?> fileSnapshot)) {
+                return null;
+            }
+            String lockOrigin = fileSnapshot.getFile().getLockOrigin();
+            if (lockOrigin == null || (origin != null && !origin.equals(lockOrigin))) {
+                return null;
+            }
+            origin = lockOrigin;
+        }
+        return origin;
     }
 
     private static UndoSnapshot createSnapshot(SgyFile file) {
@@ -36,6 +64,14 @@ public class UndoFrame {
             return null;
         }
         return file.createSnapshot();
+    }
+
+    public static UndoFrame of(List<UndoSnapshot> snapshots) {
+        return !Nulls.isNullOrEmpty(snapshots) ? new UndoFrame(snapshots) : null;
+    }
+
+    public static UndoFrame of(UndoSnapshot snapshot) {
+        return snapshot != null ? new UndoFrame(snapshot) : null;
     }
 
     public static UndoFrame create(Collection<SgyFile> files) {
@@ -52,9 +88,7 @@ public class UndoFrame {
                 snapshots.add(snapshot);
             }
         }
-        return !snapshots.isEmpty()
-                ? new UndoFrame(snapshots)
-                : null;
+        return UndoFrame.of(snapshots);
     }
 
     public void removeSnapshots(SgyFile file) {

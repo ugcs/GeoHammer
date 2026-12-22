@@ -10,7 +10,7 @@ import com.ugcs.geohammer.analytics.EventSender;
 import com.ugcs.geohammer.analytics.EventsFactory;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.model.event.FileClosedEvent;
-import com.ugcs.geohammer.model.undo.UndoModel;
+import com.ugcs.geohammer.model.event.FileRenameEvent;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.Strings;
@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.BindException;
@@ -69,8 +70,6 @@ public class McpServer {
 
     private final Status status;
 
-    private final UndoModel undoModel;
-
     private final EventSender eventSender;
 
     private final EventsFactory eventsFactory;
@@ -88,12 +87,11 @@ public class McpServer {
     @Nullable
     private ExecutorService executor;
 
-    public McpServer(McpTools tools, Settings settings, Status status, UndoModel undoModel,
+    public McpServer(McpTools tools, Settings settings, Status status,
                      EventSender eventSender, EventsFactory eventsFactory) {
         this.tools = tools;
         this.settings = settings;
         this.status = status;
-        this.undoModel = undoModel;
         this.eventSender = eventSender;
         this.eventsFactory = eventsFactory;
     }
@@ -316,7 +314,7 @@ public class McpServer {
         ObjectNode serverInfo = result.putObject("serverInfo");
         serverInfo.put("name", "geohammer");
         serverInfo.put("title", "UgCS GeoHammer");
-        serverInfo.put("version", "0.1.0");
+        serverInfo.put("version", "0.2.0");
         result.put("instructions", "GeoHammer is a desktop application for geophysical survey data "
                 + "processing, running on the user's machine. Files are opened and saved by the user "
                 + "in the application UI; these tools operate on the in-memory data of open files. "
@@ -338,7 +336,7 @@ public class McpServer {
                 + "and are shown on charts and the map. "
                 + "Processing scripts (Python) are an opt-in feature and are NOT a part of the normal "
                 + "workflow: do the work with the regular tools above. Only touch the script tools "
-                + "(list_scripts, get_script, run_script, create_script) when the user explicitly asks "
+                + "(list_scripts, get_script_code, run_script, create_script) when the user explicitly asks "
                 + "for scripts, either to run one (by name or by asking to pick a suitable one) or to "
                 + "save an algorithm as a GeoHammer script. Never list, inspect, run or create scripts "
                 + "on your own initiative, and never create a script to keep intermediate or scratch "
@@ -400,9 +398,22 @@ public class McpServer {
     private void onFileClosed(FileClosedEvent event) {
         SgyFile file = event.getFile();
         if (file != null) {
+            File source = file.getFile();
+            if (source != null) {
+                for (McpSession session : sessions.values()) {
+                    session.removeFile(source.getAbsolutePath());
+                }
+            }
+        }
+    }
+
+    @EventListener
+    private void onFileRenamed(FileRenameEvent event) {
+        File source = event.getSgyFile().getFile();
+        File oldSource = event.getOldFile();
+        if (source != null && oldSource != null) {
             for (McpSession session : sessions.values()) {
-                session.untrack(file);
-                session.removeStaleUndoFrames(undoModel);
+                session.renameFile(oldSource.getAbsolutePath(), source.getAbsolutePath());
             }
         }
     }

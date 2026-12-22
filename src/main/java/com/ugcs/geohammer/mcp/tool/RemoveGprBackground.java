@@ -2,22 +2,17 @@ package com.ugcs.geohammer.mcp.tool;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.ugcs.geohammer.format.TraceFile;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.event.FilterAppliedEvent;
-import com.ugcs.geohammer.model.event.FilterType;
-import com.ugcs.geohammer.model.event.WhatChanged;
-import com.ugcs.geohammer.model.undo.UndoModel;
 
 public class RemoveGprBackground extends McpTool {
 
-    private final UndoModel undoModel;
+    private final Api api;
 
-    public RemoveGprBackground(Model model, UndoModel undoModel) {
-        super(model);
-        this.undoModel = undoModel;
+    public RemoveGprBackground(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -27,11 +22,13 @@ public class RemoveGprBackground extends McpTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("Remove background noise from an open GPR file by "
-                + "subtracting the average horizontal profile from all traces. Same as the "
-                + "'Remove background' button in the UI. Supports undo.");
-        ObjectNode schema = objectSchema();
-        addFileProperty(schema);
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "Remove background noise from an open GPR file by subtracting the average horizontal profile "
+                + "from all traces. Same as the 'Remove background' button in the UI. Does nothing when the "
+                + "background is already removed. Supports undo. Returns the summary of the file after the change, "
+                + "the same as {{get_gpr_summary}}. Fails for a file whose type in {{list_files}} is not \"gpr\".");
+        ObjectNode schema = McpAssemblers.objectSchema();
+        McpAssemblers.addFileProperty(schema);
         tool.set("inputSchema", schema);
         return tool;
     }
@@ -43,18 +40,8 @@ public class RemoveGprBackground extends McpTool {
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        String fileName = optionalString(args, "file");
-        TraceFile traceFile = resolveGprFile(fileName);
-        if (traceFile.isBackgroundRemoved()) {
-            return text("Background is already removed for this file");
-        }
-        // heavy computation runs on a background thread, as the UI tool does
-        traceFile.removeBackground(undoModel);
-        model.publishEvent(new FilterAppliedEvent(this, traceFile, FilterType.BACKGROUND_REMOVAL));
-        inFxThread(() -> {
-            model.publishEvent(new WhatChanged(this, WhatChanged.Change.traceValues));
-            return null;
-        });
-        return text("Background noise removed");
+        Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
+        file.removeGprBackground();
+        return McpAssemblers.text(McpAssemblers.gprSummary(file.getGprSummary()));
     }
 }

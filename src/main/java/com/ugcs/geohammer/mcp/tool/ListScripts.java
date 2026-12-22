@@ -3,17 +3,17 @@ package com.ugcs.geohammer.mcp.tool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
-import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.loader.ScriptPaths;
-import com.ugcs.geohammer.service.script.model.ScriptMetadata;
-import java.util.List;
+import com.ugcs.geohammer.mcp.McpTool;
 
-public class ListScripts extends ScriptTool {
+public class ListScripts extends McpTool {
 
-    public ListScripts(Model model, ScriptMetadataLoader scriptMetadataLoader, ScriptPaths scriptPaths) {
-        super(model, scriptMetadataLoader, scriptPaths);
+    private final Api api;
+
+    public ListScripts(Api api) {
+        this.api = api;
     }
 
     @Override
@@ -23,29 +23,29 @@ public class ListScripts extends ScriptTool {
 
     @Override
     public ObjectNode buildSchema() {
-        ObjectNode tool = descriptor("List processing scripts available in GeoHammer. "
-                + "ONLY call this when the user explicitly mentions scripts, for example asks to run a "
-                + "script, to pick a suitable script, or to see which scripts exist. Do NOT call it to "
-                + "look for a shortcut for an ordinary request: normal tasks are done with the other "
-                + "tools, not with scripts. "
-                + "Scripts are Python programs stored in the GeoHammer scripts folder; they receive a "
-                + "temporary copy of an open file in its own format (CSV, SEG-Y or SVLOG), may modify "
-                + "it (the result is loaded back, with undo) "
-                + "and may print results to stdout. Each script declares typed parameters and the file "
-                + "templates it applies to (matched against the file's template from {{list_files}}; "
-                + "\"csv\" means any CSV file).");
-        ObjectNode schema = objectSchema();
-        tool.set("inputSchema", schema);
+        ObjectNode tool = McpAssemblers.descriptor(getName(),
+                "List processing scripts available in GeoHammer. ONLY call this when the user explicitly "
+                + "mentions scripts, for example asks to run a script, to pick a suitable script, or to see which "
+                + "scripts exist. Do NOT call it to look for a shortcut for an ordinary request: normal tasks are "
+                + "done with the other tools, not with scripts. Scripts are Python programs stored in the "
+                + "GeoHammer scripts folder; they receive a temporary copy of an open file in its own format (CSV, "
+                + "SEG-Y or SVLOG), may modify it (the result is loaded back, with undo) and may print results to "
+                + "stdout. Returns for each script: file_name, display_name, templates (the file templates it "
+                + "applies to, matched against template_name of the file in {{list_files}}; \"csv\" means any CSV "
+                + "file), operating_systems (\"win\", \"mac\", \"linux\"; set only for a script that does not run "
+                + "on every system) and parameters; a parameter has name, display_name, type, required, visible "
+                + "(true for every listed parameter: a hidden one gets its value from GeoHammer and is not "
+                + "listed) and, when set, default_value, enum_values, min, max and semantic.");
+        tool.set("inputSchema", McpAssemblers.objectSchema());
         return tool;
     }
 
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
-        List<ScriptMetadata> scripts = scriptMetadataLoader.loadScriptMetadata();
-        ArrayNode result = mapper.createArrayNode();
-        for (ScriptMetadata metadata : scripts) {
-            result.add(describeScript(metadata));
+        ArrayNode result = McpAssemblers.newArrayNode();
+        for (Api.ScriptApi script : api.listScripts()) {
+            result.add(McpAssemblers.scriptSchema(script.getSchema()));
         }
-        return text(toJson(result));
+        return McpAssemblers.text(result);
     }
 }

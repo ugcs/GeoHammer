@@ -16,6 +16,7 @@ import jep.JepException;
 import jep.MainInterpreter;
 import jep.PyConfig;
 import jep.SharedInterpreter;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -30,6 +31,9 @@ public class JepInterpreter {
 	private static boolean isJepConfigured;
 
 	private final PythonEnvironment pythonEnvironment;
+
+	// thread of the running script, null when no script runs
+	private volatile @Nullable Thread scriptThread;
 
 	private final ExecutorService jepThread = Executors.newSingleThreadExecutor(
 			runnable -> new Thread(runnable, "jep"));
@@ -55,15 +59,21 @@ public class JepInterpreter {
 		}
 	}
 
+	public boolean isCalledByScript() {
+		return Thread.currentThread() == scriptThread;
+	}
+
 	private void runScript(File scriptFile, ScriptContext context, Consumer<String> onOutput) {
 		configureJep(pythonEnvironment);
 		output.connect(onOutput);
+		scriptThread = Thread.currentThread();
 		try (SharedInterpreter interpreter = new SharedInterpreter()) {
 			interpreter.set("script_context", context);
 			interpreter.runScript(scriptFile.getAbsolutePath());
 		} catch (JepException e) {
 			throw new IllegalStateException(e.getMessage(), e);
 		} finally {
+			scriptThread = null;
 			output.disconnect();
 		}
 	}
@@ -74,12 +84,11 @@ public class JepInterpreter {
 		}
 		log.info("Starting embedded Python from {}", pythonEnvironment.getHome());
 		MainInterpreter.setJepLibraryPath(pythonEnvironment.getJepLibrary().toString());
-		PyConfig pyConfig = new PyConfig();
-		pyConfig.setPythonHome(pythonEnvironment.getHome().toString());
-		pyConfig.setIgnoreEnvironmentFlag(1);
-		pyConfig.setNoUserSiteDirectory(1);
-		pyConfig.setDontWriteBytecodeFlag(1);
-		MainInterpreter.setInitParams(pyConfig);
+		MainInterpreter.setInitParams(PyConfig.python()
+				.setHome(pythonEnvironment.getHome().toString())
+				.setUseEnvironment(false)
+				.setUserSiteDirectory(false)
+				.setWriteBytecode(false));
 		SharedInterpreter.setConfig(new JepConfig()
 				.addIncludePaths(pythonEnvironment.getUserSitePackages().toString())
 				.redirectStdout(output)

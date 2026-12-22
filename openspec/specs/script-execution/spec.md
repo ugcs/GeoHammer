@@ -510,33 +510,34 @@ column, the line of each row, and the indexes of the marked rows.
 ### Requirement: Embedded scripts write numeric columns
 
 An embedded script SHALL change the values of an existing numeric column or add a new numeric column with a unit,
-giving one 64-bit float per row. A NaN value SHALL be written as an empty value. A number of values that differs from
-the number of rows SHALL fail the run.
+giving a numpy array of numbers and the row of the first one. A NaN value SHALL be written as an empty value, and rows
+without a given value SHALL keep theirs. Values beyond the last row SHALL fail the run.
 
 #### Scenario: New column
 - **WHEN** an embedded script writes a new column `Track_distance` in m
 - **THEN** after the run the file has the column `Track_distance` with unit m, shown in the chart
 
 #### Scenario: Wrong length
-- **WHEN** an embedded script writes 999 values for a 1000-row file
+- **WHEN** an embedded script writes 1001 values to a 1000-row file
 - **THEN** the run fails with an error and the file is unchanged
 
 ### Requirement: Embedded scripts set marks
 
-An embedded script SHALL replace the marked rows it sees with the rows it gives.
+An embedded script SHALL add marks at given rows and remove marks from given rows of the processed file.
 
 #### Scenario: Marks set by the script
-- **WHEN** an embedded script sets the marks to rows 5 and 70 on a file marked at row 3
+- **WHEN** an embedded script removes the mark of row 3 and adds marks at rows 5 and 70
 - **THEN** after the run rows 5 and 70 are marked and row 3 is not
 
 ### Requirement: Line parameter limits embedded scripts to one line
 
-When an embedded script has a line parameter, it SHALL read only the rows of the selected line, and the columns and
-marks it writes SHALL apply only to those rows.
+When an embedded script has a line parameter, the range of rows it gets SHALL be the rows of the selected line.
+Without a line parameter the range SHALL be all rows of the file.
 
 #### Scenario: Script on one line
-- **WHEN** an embedded script with a line parameter runs on line 2 of a file with three lines and writes a column
-- **THEN** the script reads the rows of line 2 only, and the column values of lines 1 and 3 are unchanged
+- **WHEN** an embedded script with a line parameter runs on line 2 of a file with three lines, and reads and
+  writes a column in the range it got
+- **THEN** it gets the values of line 2 only, and the column values of lines 1 and 3 are unchanged
 
 ### Requirement: Embedded script output and errors
 
@@ -744,33 +745,6 @@ the map SHALL show the new data, and one Undo SHALL restore the file as it was b
 #### Scenario: Error after a write
 - **WHEN** an embedded script writes a column and then raises an exception
 - **THEN** the file has the column, and one Undo removes it
-
-### Requirement: Embedded scripts remove rows on CSV and NMEA files
-
-On CSV and NMEA files an embedded script SHALL be able to read the time of each row and remove rows of the processed
-range. Removing rows SHALL remove their marks, keep the marks of the other rows on their rows, and renumber the lines
-that remain when a line loses all its rows. One Undo SHALL restore the removed rows with their marks. An invalid
-request SHALL fail the run with an error that names the problem and leave the file unchanged.
-
-#### Scenario: Script removes rows
-- **WHEN** an embedded script removes the rows of a CSV file with no value in a column
-- **THEN** the chart shows the remaining rows with their marks and lines, the file is marked as unsaved, and one Undo
-  restores the removed rows
-
-#### Scenario: Script removes every row
-- **WHEN** an embedded script removes all rows of a file
-- **THEN** the run fails with an error and the file keeps its rows
-
-### Requirement: Embedded scripts save chosen rows of CSV files
-
-On CSV files an embedded script SHALL be able to save chosen rows of the processed range to a file in the format of
-the open file. The saved file SHALL have all columns of the open file, the columns the script added included, and the
-marks of the saved rows; the open file SHALL NOT change. An invalid request SHALL fail the run with an error that
-names the problem.
-
-#### Scenario: Script saves marked rows
-- **WHEN** an embedded script saves the marked rows of a CSV file to a new file next to it
-- **THEN** the new file has the marked rows with all columns of the open file and the open file is unchanged
 
 ### Requirement: Agents run embedded scripts as the script panel does
 

@@ -32,8 +32,8 @@ import com.ugcs.geohammer.service.gridding.GriddingParams;
 import com.ugcs.geohammer.service.gridding.GriddingResult;
 import com.ugcs.geohammer.service.palette.PaletteType;
 import com.ugcs.geohammer.service.palette.SpectrumType;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptParameter.ParameterType;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.FileNames;
@@ -41,8 +41,10 @@ import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.Result;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Templates;
+import jep.NDArray;
 
 import java.io.File;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -272,7 +274,7 @@ public final class Assemblers {
 			return null;
 		}
 		List<ScriptParameter> parameters = new ArrayList<>();
-		for (com.ugcs.geohammer.service.script.ScriptParameter parameter : Nulls.toEmpty(metadata.parameters())) {
+		for (com.ugcs.geohammer.service.script.model.ScriptParameter parameter : Nulls.toEmpty(metadata.parameters())) {
 			parameters.add(toScriptParameter(parameter));
 		}
 		return new ScriptSchema(
@@ -295,7 +297,7 @@ public final class Assemblers {
 		String displayName = !Strings.isNullOrEmpty(schema.displayName())
 				? schema.displayName()
 				: FileNames.removeExtension(fileName);
-		List<com.ugcs.geohammer.service.script.ScriptParameter> parameters = new ArrayList<>();
+		List<com.ugcs.geohammer.service.script.model.ScriptParameter> parameters = new ArrayList<>();
 		for (ScriptParameter parameter : schema.parameters()) {
 			parameters.add(fromScriptParameter(parameter));
 		}
@@ -309,10 +311,10 @@ public final class Assemblers {
 			// a script with no templates is never offered in the UI
 			templates.add(CSV_TEMPLATE);
 		}
-		return new ScriptMetadata(fileName, displayName, parameters, templates, schema.operatingSystems());
+		return new ScriptMetadata(fileName, displayName, parameters, templates, schema.operatingSystems(), false);
 	}
 
-	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.ScriptParameter parameter) {
+	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.model.ScriptParameter parameter) {
 		if (parameter == null) {
 			return null;
 		}
@@ -329,11 +331,11 @@ public final class Assemblers {
 				parameter.semantic());
 	}
 
-	public static com.ugcs.geohammer.service.script.ScriptParameter fromScriptParameter(ScriptParameter parameter) {
+	public static com.ugcs.geohammer.service.script.model.ScriptParameter fromScriptParameter(ScriptParameter parameter) {
 		if (parameter == null) {
 			return null;
 		}
-		return new com.ugcs.geohammer.service.script.ScriptParameter(
+		return new com.ugcs.geohammer.service.script.model.ScriptParameter(
 				parameter.name(),
 				parameter.displayName(),
 				toScriptParameterType(parameter.type()),
@@ -370,5 +372,65 @@ public final class Assemblers {
 			message = error.getMessage() != null ? error.getMessage() : error.toString();
 		}
 		return new ScriptResult(result.isSuccess(), result.value(), message);
+	}
+
+	public static NDArray<double[]> toNumberArray(List<Object> values) {
+		double[] numbers = new double[values.size()];
+		for (int i = 0; i < numbers.length; i++) {
+			numbers[i] = values.get(i) instanceof Number number ? number.doubleValue() : Double.NaN;
+		}
+		return new NDArray<>(numbers);
+	}
+
+	public static List<Number> toNumbers(NDArray<?> array) {
+		Object data = getArrayData(array);
+		int length = Array.getLength(data);
+		List<Number> numbers = new ArrayList<>(length);
+		for (int i = 0; i < length; i++) {
+			double number = getNumber(data, i, array.isUnsigned());
+			numbers.add(Double.isNaN(number) ? null : number);
+		}
+		return numbers;
+	}
+
+	public static List<Integer> toIndices(NDArray<?> array) {
+		Object data = getArrayData(array);
+		int length = Array.getLength(data);
+		List<Integer> indices = new ArrayList<>(length);
+		for (int i = 0; i < length; i++) {
+			indices.add(Math.toIntExact(getInteger(data, i, array.isUnsigned())));
+		}
+		return indices;
+	}
+
+	private static double getNumber(Object data, int index, boolean unsigned) {
+		if (data instanceof boolean[] flags) {
+			return flags[index] ? 1 : 0;
+		}
+		if (!unsigned) {
+			return Array.getDouble(data, index);
+		}
+		long value = getInteger(data, index, true);
+		return value >= 0 ? value : Double.parseDouble(Long.toUnsignedString(value));
+	}
+
+	// Java has no unsigned types: Jep passes the bits of unsigned numbers in an array of the signed type
+	private static long getInteger(Object data, int index, boolean unsigned) {
+		long value = Array.getLong(data, index);
+		if (!unsigned) {
+			return value;
+		}
+		return switch (data) {
+			case byte[] bytes -> Byte.toUnsignedLong(bytes[index]);
+			case short[] shorts -> Short.toUnsignedLong(shorts[index]);
+			case int[] ints -> Integer.toUnsignedLong(ints[index]);
+			default -> value;
+		};
+	}
+
+	private static Object getArrayData(NDArray<?> array) {
+		Check.notNull(array);
+		Check.condition(array.getDimensions().length == 1, "Array must be one-dimensional");
+		return array.getData();
 	}
 }

@@ -92,7 +92,7 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
 - **Python scripts**: one bundled CPython (`assembly/python/<os>-<arch>.zip`, unpacked into `~/.geohammer/python`)
   runs every script; no system Python is used. `ScriptRunner` runs a script on files, one undo step per run. Scripts
   run as a process, or with `"embedded": true` inside the JVM through Jep, reading and writing open files through
-  `script_context.api()` (`GeoHammerApi`).
+  `script_context.api()` (`Api`).
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in
@@ -139,7 +139,7 @@ such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A
 `Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
 files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
 Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
-MCP tools do.
+MCP tools do; methods for bulk values also take or return numpy arrays (`jep.NDArray`).
 
 Checks and conversions are written in the API methods; logic large enough to stand apart goes to a service of the
 `api.service` package (`FileService`, `MarkService`, `SeriesService`, `CsvService`, `GprService`, `ImageService`,
@@ -206,9 +206,8 @@ Locking, version checks and undo tracking are handled by `McpTools.callTool`.
 - `service` — gridding, palettes, transforms, GPR processing, quality checks, survey geometry (`SurveyService`:
   line spacing from the track, `SurveySampling` in time), Python scripts, tasks
 - `math` — interpolation, filters, statistics, projections
-- `api` — thin app API over charts and services
+- `api` — thin app API over charts and services, for MCP tools and embedded scripts
 - `mcp` — embedded MCP server (HTTP JSON-RPC on 127.0.0.1) and tools
-- `api` — data API over open files for embedded scripts
 - `template` — CSV template editor
 - `settings`, `geotagger`, `feedback`, `release`, `analytics` — settings window and auxiliary features
 - `view` — reusable UI controls, windows, themes; `util`, `io` — general helpers

@@ -4,13 +4,13 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.csv.CsvFile;
-import com.ugcs.geohammer.service.script.ScriptCoordinator;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
-import com.ugcs.geohammer.service.script.ScriptMetadataLoader;
-import com.ugcs.geohammer.service.script.ScriptParameter;
-import com.ugcs.geohammer.service.script.ScriptPaths;
-import com.ugcs.geohammer.service.script.ScriptRunListener;
-import com.ugcs.geohammer.service.script.ScriptValidationException;
+import com.ugcs.geohammer.service.script.ScriptRunner;
+import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
+import com.ugcs.geohammer.service.script.loader.ScriptPaths;
+import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
+import com.ugcs.geohammer.service.script.model.ScriptValidationException;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.FileNames;
 import com.ugcs.geohammer.util.Nulls;
@@ -26,8 +26,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 @Service
@@ -39,7 +39,9 @@ public class ScriptService {
 
     private static final Pattern SCRIPT_NAME_PATTERN = Pattern.compile("[A-Za-z0-9_-]+");
 
-    private final ScriptCoordinator scriptCoordinator;
+    private static final int MAX_OUTPUT_LENGTH = 20000;
+
+    private final ScriptRunner scriptRunner;
 
     private final ScriptMetadataLoader scriptMetadataLoader;
 
@@ -50,10 +52,10 @@ public class ScriptService {
             .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL);
 
     public ScriptService(
-            ScriptCoordinator scriptCoordinator,
+            ScriptRunner scriptRunner,
             ScriptMetadataLoader scriptMetadataLoader,
             ScriptPaths scriptPaths) {
-        this.scriptCoordinator = Check.notNull(scriptCoordinator);
+        this.scriptRunner = Check.notNull(scriptRunner);
         this.scriptMetadataLoader = Check.notNull(scriptMetadataLoader);
         this.scriptPaths = Check.notNull(scriptPaths);
     }
@@ -131,8 +133,13 @@ public class ScriptService {
     private void checkRun(ScriptMetadata script, Map<String, String> parameters, List<SgyFile> files) {
         Check.notNull(script);
 
+        Map<String, String> givenParameters = Nulls.toEmpty(parameters);
+        for (ScriptParameter parameter : Nulls.toEmpty(script.parameters())) {
+            Check.condition(parameter.isVisible() || !givenParameters.containsKey(parameter.name()),
+                    "Parameter '" + parameter.name() + "' is set by GeoHammer and cannot be passed");
+        }
         try {
-            script.validateRequiredParameters(Nulls.toEmpty(parameters));
+            script.validateParameters(givenParameters);
         } catch (ScriptValidationException e) {
             throw new IllegalArgumentException(e.getMessage());
         }
@@ -144,7 +151,7 @@ public class ScriptService {
                         file.getFile(),
                         script.filename()));
             }
-            ScriptMetadata runningScript = scriptCoordinator.getExecutingScriptMetadata(file);
+            ScriptMetadata runningScript = scriptRunner.getRunningScript(file);
             if (runningScript != null) {
                 throw new IllegalStateException(String.format(
                         "File %s is already processing by script %s",
@@ -176,68 +183,28 @@ public class ScriptService {
     public Result<String> runScript(ScriptMetadata script, Map<String, String> parameters, List<SgyFile> files) {
         checkRun(script, parameters, files);
 
-		ScriptListener listener = new ScriptListener();
-        Future<Void>  future = scriptCoordinator.submit(files, script, Nulls.toEmpty(parameters),
-                listener::appendOutput, listener);
-
+        Future<String> future = scriptRunner.submit(files, script, Nulls.toEmpty(parameters));
+        Result<String> result;
         try {
-            Tasks.awaitCompletion(future);
+            result = Result.success(getOutputTail(Tasks.awaitCompletion(future)));
+        } catch (CompletionException e) {
+            if (!(e.getCause() instanceof ScriptExecutionException error)) {
+                throw e;
+            }
+            result = new Result<>(getOutputTail(error.getOutput()), error);
         } finally {
             // an interruption of the calling thread cancels the run
             future.cancel(true);
         }
-
-        return new Result<>(
-                listener.getOutputTail(),
-                listener.error.get());
+        // the runner queues the reload of the changed files on the FX thread
+        Tasks.submitOnFxAndAwait(() -> {});
+        return result;
     }
 
-    private static final class ScriptListener implements ScriptRunListener {
-
-        private static final int MAX_OUTPUT_LENGTH = 20000;
-
-        private final StringBuilder output = new StringBuilder();
-
-        private final AtomicReference<Exception> error = new AtomicReference<>();
-
-        public String getOutputTail() {
-            synchronized (output) {
-                String tail = output.length() > MAX_OUTPUT_LENGTH
-                        ? "..." + output.substring(output.length() - MAX_OUTPUT_LENGTH)
-                        : output.toString();
-                return tail.strip();
-            }
-        }
-
-        public void appendOutput(String line) {
-            synchronized (output) {
-                output.append(line).append('\n');
-                if (output.length() > 2 * MAX_OUTPUT_LENGTH) {
-                    output.delete(0, output.length() - MAX_OUTPUT_LENGTH);
-                }
-            }
-        }
-
-        @Override
-        public void onRunStarted() {
-        }
-
-        @Override
-        public void onRunFinished() {
-        }
-
-        @Override
-        public void onSuccess(ScriptMetadata metadata) {
-        }
-
-        @Override
-        public void onError(ScriptMetadata metadata, Exception e, String scriptOutput) {
-            error.compareAndSet(null, e);
-        }
-
-        @Override
-        public boolean confirmReinstallDependencies(String moduleName) {
-            return true;
-        }
+    private static String getOutputTail(String output) {
+        String tail = output.length() > MAX_OUTPUT_LENGTH
+                ? "..." + output.substring(output.length() - MAX_OUTPUT_LENGTH)
+                : output;
+        return tail.strip();
     }
 }

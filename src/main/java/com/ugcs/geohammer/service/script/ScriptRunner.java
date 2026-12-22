@@ -71,6 +71,11 @@ public class ScriptRunner {
 		Check.notNull(sgyFiles);
 		Check.notNull(metadata);
 		Check.notNull(params);
+		// embedded scripts share one thread: the calling script would wait for itself
+		if (metadata.embedded() && embeddedExecutor.isCalledByScript()) {
+			throw new IllegalStateException("Script '" + metadata.displayName()
+					+ "' cannot be run from an embedded script");
+		}
 
 		List<SgyFile> files;
 		try {
@@ -170,7 +175,7 @@ public class ScriptRunner {
 	}
 
 	private FileSnapshot<?> createSnapshot(SgyFile sgyFile, ScriptMetadata metadata) {
-		if (sgyFile instanceof TraceFile traceFile && metadata.isReplacingFile()) {
+		if (sgyFile instanceof TraceFile traceFile && !metadata.hasLineParameter()) {
 			return traceFile.createSnapshotWithTraces();
 		}
 		return sgyFile.createSnapshot();

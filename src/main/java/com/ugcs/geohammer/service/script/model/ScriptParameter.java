@@ -80,6 +80,7 @@ public record ScriptParameter(
         return displayName + hint + (required ? " *" : "");
     }
 
+    @JsonIgnore
     public String getRangeHint() {
         if (min == null && max == null) {
             return "";

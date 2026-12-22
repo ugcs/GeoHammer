@@ -27,8 +27,8 @@ public record ScriptMetadata(
         @JsonProperty("embedded")
         boolean embedded
 ) {
-	public boolean isReplacingFile() {
-		return findLineParameter() == null;
+	public boolean hasLineParameter() {
+		return findLineParameter() != null;
 	}
 
 	@Nullable

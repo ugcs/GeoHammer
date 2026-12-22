@@ -68,7 +68,7 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 				throw new InterruptedException("Script cancelled");
 			}
 
-			if (metadata.isReplacingFile()) {
+			if (!metadata.hasLineParameter()) {
 				temporaryCopyService.loadBack(sgyFile, tempFile);
 			}
 		} finally {

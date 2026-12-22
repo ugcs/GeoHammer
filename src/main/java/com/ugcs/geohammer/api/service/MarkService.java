@@ -25,6 +25,15 @@ public class MarkService {
         this.model = Check.notNull(model);
     }
 
+    public int[] getMarks(SgyFile file) {
+        Check.notNull(file);
+
+        return AuxElements.getMarkIndices(file.getAuxElements()).stream()
+                .mapToInt(Integer::intValue)
+                .sorted()
+                .toArray();
+    }
+
     // returns the number of placed marks: an index that already has a mark
     // or is outside the file is skipped
     public int addMarks(SgyFile file, Collection<Integer> valueIndices) {

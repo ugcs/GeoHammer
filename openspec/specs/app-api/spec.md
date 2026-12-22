@@ -238,7 +238,7 @@ Adding marks SHALL place a mark at each given value index and SHALL skip an inde
 outside the file. Removing marks SHALL remove the marks at the given indices, or all marks of the file when no
 indices are given. Both SHALL return the number of marks they added or removed, SHALL work on data files and GPR
 files, and SHALL show the result on the chart and the map. A read of the mark series of a data file SHALL reflect the
-marks at once.
+marks at once. Listing the marks SHALL return the indices of the marked values in ascending order.
 
 #### Scenario: Marks added
 - **WHEN** a file of 100 values has a mark at index 5 and a caller adds marks at 5, 20 and 300
@@ -251,6 +251,10 @@ marks at once.
 #### Scenario: Mark series after adding
 - **WHEN** a caller adds a mark at index 20 of a data file and then reads the mark series from 19 to 22
 - **THEN** 0, 1 and 0 are returned
+
+#### Scenario: Marks listed
+- **WHEN** a caller adds marks at 250 and 10 to a file without marks and lists the marks
+- **THEN** 10 and 250 are returned
 
 ### Requirement: Line edits are checked before they run
 
@@ -359,8 +363,9 @@ saved. A color scale whose lower bound is above its upper bound SHALL be rejecte
 Running a script on open files SHALL return after the script has finished and its changes are loaded into the files.
 The result SHALL say whether the script succeeded and SHALL hold the text the script printed, cut to its end when it
 is long, and the reason of a failure. A script that fails SHALL NOT fail the operation. The operation SHALL be
-rejected before the script starts when a required parameter has no value, the script does not apply to the template
-of a file, or a file is already processed by another script.
+rejected before the script starts when a required parameter has no value, a value is given for a hidden parameter,
+the script does not apply to the template of a file, a file is already processed by another script, or an embedded
+script runs an embedded script.
 
 #### Scenario: Script succeeds
 - **WHEN** a caller runs a script that changes a file and prints `done`
@@ -378,3 +383,11 @@ of a file, or a file is already processed by another script.
 #### Scenario: Missing required parameter
 - **WHEN** a caller runs a script without a value for one of its required parameters
 - **THEN** the operation is rejected and the script is not started
+
+#### Scenario: Hidden parameter
+- **WHEN** a caller runs a script with a value for one of its hidden parameters
+- **THEN** the operation is rejected with an error naming the parameter and the script is not started
+
+#### Scenario: Embedded script runs an embedded script
+- **WHEN** a running embedded script runs another embedded script on any open file
+- **THEN** the operation is rejected, and the calling script can go on

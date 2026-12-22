@@ -28,18 +28,21 @@ import com.ugcs.geohammer.service.gridding.GriddingParams;
 import com.ugcs.geohammer.service.gridding.GriddingResult;
 import com.ugcs.geohammer.service.palette.PaletteType;
 import com.ugcs.geohammer.service.palette.SpectrumType;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.util.Result;
+import jep.NDArray;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -244,12 +247,12 @@ class AssemblersTest {
 
     @Test
     void toScriptSchema_script_returnsItsParameters() {
-        com.ugcs.geohammer.service.script.ScriptParameter window =
-                new com.ugcs.geohammer.service.script.ScriptParameter(
-                "window", "Window", com.ugcs.geohammer.service.script.ScriptParameter.ParameterType.INTEGER,
+        com.ugcs.geohammer.service.script.model.ScriptParameter window =
+                new com.ugcs.geohammer.service.script.model.ScriptParameter(
+                "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                 "10", true, null, 1.0, 100.0, null, null);
         ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", List.of(window), List.of("csv"),
-                List.of("win"));
+                List.of("win"), false);
 
         ScriptSchema schema = Assemblers.toScriptSchema(metadata);
 
@@ -267,10 +270,10 @@ class AssemblersTest {
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
         assertEquals(new ScriptMetadata("smooth.py", "Smooth", List.of(
-                new com.ugcs.geohammer.service.script.ScriptParameter(
-                        "window", "Window", com.ugcs.geohammer.service.script.ScriptParameter.ParameterType.INTEGER,
+                new com.ugcs.geohammer.service.script.model.ScriptParameter(
+                        "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                         "10", true, null, 1.0, 100.0, null, null)),
-                List.of("MagNIMBUS"), List.of("win")), metadata);
+                List.of("MagNIMBUS"), List.of("win"), false), metadata);
     }
 
     @Test
@@ -279,7 +282,7 @@ class AssemblersTest {
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
-        assertEquals(new ScriptMetadata("smooth.py", "smooth", List.of(), List.of("csv"), null), metadata);
+        assertEquals(new ScriptMetadata("smooth.py", "smooth", List.of(), List.of("csv"), null, false), metadata);
     }
 
     @Test
@@ -292,9 +295,9 @@ class AssemblersTest {
 
     @Test
     void toScriptParameter_semanticColumnWithoutDefault_isHiddenAndHasNoDefaultValue() {
-        com.ugcs.geohammer.service.script.ScriptParameter column =
-                new com.ugcs.geohammer.service.script.ScriptParameter(
-                "latitude-column", null, com.ugcs.geohammer.service.script.ScriptParameter.ParameterType.COLUMN_NAME,
+        com.ugcs.geohammer.service.script.model.ScriptParameter column =
+                new com.ugcs.geohammer.service.script.model.ScriptParameter(
+                "latitude-column", null, com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.COLUMN_NAME,
                 null, false, null, null, null, null, "Latitude");
 
         ScriptParameter parameter = Assemblers.toScriptParameter(column);
@@ -328,5 +331,38 @@ class AssemblersTest {
         ScriptResult result = Assemblers.toScriptResult(new Result<>(null, new CancellationException()));
 
         assertEquals(new ScriptResult(false, null, "java.util.concurrent.CancellationException"), result);
+    }
+
+    @Test
+    void toNumbers_nan_returnsNull() {
+        assertEquals(Arrays.asList(1.5, null), Assemblers.toNumbers(new NDArray<>(new double[]{1.5, Double.NaN})));
+        assertEquals(List.of(1.0, 0.0), Assemblers.toNumbers(new NDArray<>(new byte[]{1, 0})));
+    }
+
+    @Test
+    void toNumbers_unsignedArray_returnsUnsignedValues() {
+        assertEquals(List.of(1.0, 200.0), Assemblers.toNumbers(new NDArray<>(new byte[]{1, (byte) 200}, true)));
+        assertEquals(List.of(40000.0), Assemblers.toNumbers(new NDArray<>(new short[]{(short) 40000}, true)));
+        assertEquals(List.of(4e9), Assemblers.toNumbers(new NDArray<>(new int[]{(int) 4_000_000_000L}, true)));
+        assertEquals(List.of(0x1p64), Assemblers.toNumbers(new NDArray<>(new long[]{-1}, true)));
+    }
+
+    @Test
+    void toNumbers_booleanArray_returnsOnesAndZeros() {
+        assertEquals(List.of(1.0, 0.0), Assemblers.toNumbers(new NDArray<>(new boolean[]{true, false})));
+    }
+
+    @Test
+    void toNumberArray_emptyAndTextValues_returnsNan() {
+        assertArrayEquals(new double[]{7, Double.NaN, Double.NaN},
+                Assemblers.toNumberArray(Arrays.asList(7, null, "text")).getData());
+    }
+
+    @Test
+    void toIndices_longArray_returnsIntegers() {
+        assertEquals(List.of(5, 20), Assemblers.toIndices(new NDArray<>(new long[]{5, 20})));
+        assertEquals(List.of(40000), Assemblers.toIndices(new NDArray<>(new short[]{(short) 40000}, true)));
+        assertThrows(IllegalArgumentException.class,
+                () -> Assemblers.toIndices(new NDArray<>(new long[]{1, 2, 3, 4}, 2, 2)));
     }
 }

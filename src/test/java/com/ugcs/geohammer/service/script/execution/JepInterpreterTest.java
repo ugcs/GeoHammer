@@ -9,8 +9,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.ugcs.geohammer.api.GeoHammerApi;
-import com.ugcs.geohammer.model.IndexRange;
+import com.ugcs.geohammer.api.domain.ValueRange;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.source.DataSource;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -104,6 +104,17 @@ class JepInterpreterTest {
 	}
 
 	@Test
+	void callFromScriptIsRecognized() throws Exception {
+		DataSource source = new DataSource("test.csv", new ValueRange(0, 1));
+
+		execute("print(script_context.params()['interpreter'].isCalledByScript())",
+				new ScriptContext(null, List.of(source), Map.of("interpreter", interpreter)));
+
+		assertEquals(List.of("True"), output);
+		assertFalse(interpreter.isCalledByScript());
+	}
+
+	@Test
 	void exceptionFailsRunWithPythonMessage() throws Exception {
 		IllegalStateException e = assertThrows(IllegalStateException.class,
 				() -> execute("x = 1\nraise ValueError('window too large')", createContext()));
@@ -148,8 +159,8 @@ class JepInterpreterTest {
 	}
 
 	private static ScriptContext createContext() {
-		DataSource source = new DataSource("test.csv", new IndexRange(0, 1));
-		return new ScriptContext(new GeoHammerApi(null, null), List.of(source), Map.of());
+		DataSource source = new DataSource("test.csv", new ValueRange(0, 1));
+		return new ScriptContext(null, List.of(source), Map.of());
 	}
 
 	private void execute(String code, ScriptContext context) throws Exception {

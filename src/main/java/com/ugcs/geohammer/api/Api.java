@@ -38,7 +38,6 @@ import com.ugcs.geohammer.model.IndexRange;
 import com.ugcs.geohammer.model.LatLon;
 import com.ugcs.geohammer.model.MapField;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.PathSettings;
 import com.ugcs.geohammer.model.Range;
 import com.ugcs.geohammer.model.Semantic;
 import com.ugcs.geohammer.model.event.FilterAppliedEvent;
@@ -54,7 +53,7 @@ import com.ugcs.geohammer.service.gridding.GriddingService;
 import com.ugcs.geohammer.service.gridding.GriddingSettings;
 import com.ugcs.geohammer.service.palette.PaletteType;
 import com.ugcs.geohammer.service.palette.SpectrumType;
-import com.ugcs.geohammer.service.script.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.service.survey.SurveyService;
 import com.ugcs.geohammer.util.Check;
@@ -63,6 +62,7 @@ import com.ugcs.geohammer.util.Result;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Tasks;
 import javafx.geometry.Point2D;
+import jep.NDArray;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
@@ -110,8 +110,6 @@ public class Api {
 
 	private final ScriptService scriptService;
 
-	private final PathSettings pathSettings;
-
 	private final EventSender eventSender;
 
 	private final EventsFactory eventsFactory;
@@ -131,7 +129,6 @@ public class Api {
 			GprService gprService,
 			ImageService imageService,
 			ScriptService scriptService,
-			PathSettings pathSettings,
 			EventSender eventSender,
 			EventsFactory eventsFactory) {
 		this.model = Check.notNull(model);
@@ -148,7 +145,6 @@ public class Api {
 		this.gprService = Check.notNull(gprService);
 		this.imageService = Check.notNull(imageService);
 		this.scriptService = Check.notNull(scriptService);
-		this.pathSettings = Check.notNull(pathSettings);
 		this.eventSender = Check.notNull(eventSender);
 		this.eventsFactory = Check.notNull(eventsFactory);
 	}
@@ -279,19 +275,6 @@ public class Api {
 		return new FileApi(file);
 	}
 
-	public String getPythonPath() {
-		return pathSettings.getPythonExecutable();
-	}
-
-	public void setPythonPath(String path) {
-		Check.notEmpty(path,
-				"Python path is not set");
-		Check.condition(new File(path).isFile(),
-				"Python executable not found at: " + path);
-
-		pathSettings.setPythonExecutable(path);
-	}
-
 	public List<ScriptApi> listScripts() throws IOException {
 		List<ScriptMetadata> scripts = scriptService.listScripts();
 		List<ScriptApi> scriptApis = new ArrayList<>(scripts.size());
@@ -319,8 +302,8 @@ public class Api {
 	// types that a script parameter may have
 	public List<String> listScriptParameterTypes() {
 		List<String> types = new ArrayList<>();
-		for (com.ugcs.geohammer.service.script.ScriptParameter.ParameterType type
-				: com.ugcs.geohammer.service.script.ScriptParameter.ParameterType.values()) {
+		for (com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType type
+				: com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.values()) {
 			types.add(type.name());
 		}
 		return types;
@@ -480,6 +463,11 @@ public class Api {
 			Tasks.submitOnFxAndAwait(() -> traceTransform.cropLinesToRanges(file, indexRanges));
 		}
 
+		public NDArray<int[]> getMarkIndices() {
+			SgyFile file = fileService.resolveFile(path);
+			return new NDArray<>(Tasks.submitOnFxAndAwait(() -> markService.getMarks(file)));
+		}
+
 		public boolean addMark(int valueIndex) {
 			return addMarks(List.of(valueIndex)) > 0;
 		}
@@ -491,6 +479,10 @@ public class Api {
 			return Tasks.submitOnFxAndAwait(() -> markService.addMarks(file, valueIndices));
 		}
 
+		public int addMarkIndices(NDArray<?> valueIndices) {
+			return addMarks(Assemblers.toIndices(valueIndices));
+		}
+
 		public boolean removeMark(int valueIndex) {
 			return removeMarks(List.of(valueIndex)) > 0;
 		}
@@ -500,6 +492,10 @@ public class Api {
 
 			SgyFile file = fileService.resolveFile(path);
 			return Tasks.submitOnFxAndAwait(() -> markService.removeMarks(file, valueIndices));
+		}
+
+		public int removeMarkIndices(NDArray<?> valueIndices) {
+			return removeMarks(Assemblers.toIndices(valueIndices));
 		}
 
 		public int removeAllMarks() {
@@ -673,6 +669,10 @@ public class Api {
 			return seriesService.getValues(file, name, new ValueRange(0, file.numTraces()));
 		}
 
+		public NDArray<double[]> getNumbers(ValueRange range) {
+			return Assemblers.toNumberArray(getValues(range));
+		}
+
 		public List<Double> getDecimatedValues(int bucketSize, Aggregation aggregation, ValueRange range) {
 			SgyFile file = fileService.resolveFile(path);
 			return seriesService.getDecimatedValues(file, name, bucketSize, aggregation, range);
@@ -693,6 +693,10 @@ public class Api {
 				seriesService.setValues(file, name, values, start);
 				return null;
 			});
+		}
+
+		public void setNumbers(NDArray<?> values, int start) throws Exception {
+			setValues(Assemblers.toNumbers(values), start);
 		}
 
 		public void setValues(List<Number> values) throws Exception {

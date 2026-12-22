@@ -2,8 +2,8 @@
 Estimates the sensor time lag from adjacent straight track segments flown in opposite directions and writes the
 shifted series to <column>_LAG.
 
-Runs inside GeoHammer: the source of `script_context` names the processed file and its row range; `script_context.api()`
-reads and writes them.
+Runs inside GeoHammer: the source of `script_context` names the processed file and its value range;
+`script_context.api()` reads and writes them.
 """
 
 import numpy as np
@@ -330,26 +330,35 @@ def estimate_shift(pairs, values, max_shift, coarse_step, tolerance):
     return LagEstimate(len(pairs), forward_shifts, backward_shifts, tolerance)
 
 
-def series_unit(api, file, name):
-    for series in api.getSeries(file):
-        if series.header() == name:
-            return series.unit()
-    return None
+def get_or_create_series(file, name, unit):
+    if name in [series.getName() for series in file.listSeries()]:
+        return file.getSeries(name)
+    return file.createSeries(name, unit, None)
+
+
+def read_line_ranges(file, value_range):
+    # file lines as [start, end) ranges within the value range
+    ranges = []
+    for line in file.listLines():
+        start = max(line.range().start(), value_range.start()) - value_range.start()
+        end = min(line.range().end(), value_range.end()) - value_range.start()
+        if start < end:
+            ranges.append((start, end))
+    return ranges
 
 
 def main():
     params = script_context.params()
-    api = script_context.api()
     source = script_context.sources()[0]
-    file, row_range = source.path(), source.rowRange()
+    file, value_range = script_context.api().getFile(source.path()), source.range()
     value_col = params.get("column") or "TMI"
 
-    values = api.readSeriesValues(file, row_range, value_col)
-    lat = api.readSeriesValues(file, row_range, params.get("latitude-column"))
-    lon = api.readSeriesValues(file, row_range, params.get("longitude-column"))
+    values = file.getSeries(value_col).getNumbers(value_range)
+    lat = file.getSeries(params.get("latitude-column")).getNumbers(value_range)
+    lon = file.getSeries(params.get("longitude-column")).getNumbers(value_range)
     x, y = fill_repeated_positions(*to_local_meters(lat, lon))
 
-    line_ranges = split_runs(api.readLineIndexes(file, row_range))
+    line_ranges = read_line_ranges(file, value_range)
     line_starts, line_ends = line_bounds(line_ranges, values.size)
     segments = detect_segments(x, y, line_starts, line_ends)
 
@@ -382,8 +391,8 @@ def main():
     shifted, ok = source_rows(np.arange(values.size), shift, line_starts, line_ends)
     result = np.full(values.size, np.nan)
     result[ok] = values[shifted[ok]]
-    api.addSeries(file, base + LAG_SUFFIX, series_unit(api, file, value_col))
-    api.writeSeriesValues(file, row_range, base + LAG_SUFFIX, result)
+    unit = file.getSeries(value_col).getSummary().unit()
+    get_or_create_series(file, base + LAG_SUFFIX, unit).setNumbers(result, value_range.start())
 
 
 main()

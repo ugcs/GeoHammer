@@ -7,8 +7,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.ugcs.geohammer.analytics.EventSender;
-import com.ugcs.geohammer.api.GeoHammerApi;
 import com.ugcs.geohammer.analytics.EventsFactory;
+import com.ugcs.geohammer.api.Api;
+import com.ugcs.geohammer.api.domain.ValueRange;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.model.IndexRange;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
@@ -21,6 +22,7 @@ import com.ugcs.geohammer.service.script.source.ScriptSource;
 import com.ugcs.geohammer.service.script.source.TemporaryCopyService;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.view.status.Status;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -28,7 +30,8 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 
 	private final JepInterpreter jepInterpreter;
 
-	private final GeoHammerApi api;
+	// resolved on use: the API itself depends on the script runner
+	private final ObjectProvider<Api> apiProvider;
 
 	private final TemporaryCopyService temporaryCopyService;
 
@@ -36,15 +39,19 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 
 	private final EventsFactory eventsFactory;
 
-	public EmbeddedScriptExecutor(JepInterpreter jepInterpreter, GeoHammerApi api,
+	public EmbeddedScriptExecutor(JepInterpreter jepInterpreter, ObjectProvider<Api> apiProvider,
 			TemporaryCopyService temporaryCopyService, EventSender eventSender, EventsFactory eventsFactory,
 			Status status) {
 		super(status);
 		this.jepInterpreter = jepInterpreter;
-		this.api = api;
+		this.apiProvider = apiProvider;
 		this.temporaryCopyService = temporaryCopyService;
 		this.eventSender = eventSender;
 		this.eventsFactory = eventsFactory;
+	}
+
+	public boolean isCalledByScript() {
+		return jepInterpreter.isCalledByScript();
 	}
 
 	@Override
@@ -67,14 +74,17 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 				source = new RawSource(copy.getAbsolutePath());
 			}
 			case DATA -> {
-				IndexRange rowRange = lineRange != null ? lineRange : new IndexRange(0, sgyFile.getGeoData().size());
-				source = new DataSource(Check.notNull(sgyFile.getFile()).getAbsolutePath(), rowRange);
+				ValueRange range = lineRange != null
+						? new ValueRange(lineRange.from(), lineRange.to())
+						: new ValueRange(0, sgyFile.getGeoData().size());
+				source = new DataSource(Check.notNull(sgyFile.getFile()).getAbsolutePath(), range);
 			}
 			default -> throw new IllegalStateException("Unsupported source type: " + sourceType);
 		}
 		try {
-			jepInterpreter.execute(scriptFile, new ScriptContext(api, List.of(source), typedParameters), onOutput);
-			if (copy != null && metadata.isReplacingFile()) {
+			ScriptContext context = new ScriptContext(apiProvider.getObject(), List.of(source), typedParameters);
+			jepInterpreter.execute(scriptFile, context, onOutput);
+			if (copy != null && !metadata.hasLineParameter()) {
 				temporaryCopyService.loadBack(sgyFile, copy);
 			}
 		} finally {

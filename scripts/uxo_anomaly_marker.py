@@ -2,8 +2,8 @@
 Marks UXO anomaly candidates: extremes that deviate from the running median by more than the threshold, one mark per
 group of candidates closer than the minimum distance.
 
-Runs inside GeoHammer: the source of `script_context` names the processed file and its row range; `script_context.api()`
-reads and writes them.
+Runs inside GeoHammer: the source of `script_context` names the processed file and its value range;
+`script_context.api()` reads and writes them.
 """
 
 from typing import Dict
@@ -124,27 +124,25 @@ def cluster_by_radius_2d(
 
     return result
 
-def read_auto_marked(api, file, row_range, row_count: int) -> np.ndarray:
-    for series in api.getSeries(file):
-        if series.header() == AUTO_MARKED_COLUMN:
-            values = api.readSeriesValues(file, row_range, AUTO_MARKED_COLUMN)
-            return np.nan_to_num(values, nan=0.0).astype(np.int8)
-    return np.zeros(row_count, dtype=np.int8)
+def get_or_create_series(file, name, unit):
+    if name in [series.getName() for series in file.listSeries()]:
+        return file.getSeries(name)
+    return file.createSeries(name, unit, None)
+
 
 def main():
     params = script_context.params()
-    api = script_context.api()
     source = script_context.sources()[0]
-    file, row_range = source.path(), source.rowRange()
+    file, value_range = script_context.api().getFile(source.path()), source.range()
     column = params.get("column")
     threshold = params.get("threshold")
     window = params.get("window")
     radius = params.get("radius")
     clear_marks = params.get("clear-marks")
 
-    values = api.readSeriesValues(file, row_range, column)
-    latitude = api.readSeriesValues(file, row_range, params.get("latitude-column"))
-    longitude = api.readSeriesValues(file, row_range, params.get("longitude-column"))
+    values = file.getSeries(column).getNumbers(value_range)
+    latitude = file.getSeries(params.get("latitude-column")).getNumbers(value_range)
+    longitude = file.getSeries(params.get("longitude-column")).getNumbers(value_range)
     row_count = len(values)
 
     index_to_range = markExtremes(values, threshold=threshold, window_width=window)
@@ -156,18 +154,21 @@ def main():
         amplitudes[row] = amplitude
 
     current_marks = np.zeros(row_count, dtype=np.int8)
-    current_marks[api.readMarks(file, row_range)] = 1
+    start = value_range.start()
+    marks = file.getMarkIndices()
+    current_marks[marks[(marks >= start) & (marks < value_range.end())] - start] = 1
     new_marks = np.zeros(row_count, dtype=np.int8) if clear_marks else current_marks.copy()
     new_marks[list(clustered_map.keys())] = 1
 
     # auto-marked toggles where the script changed the marked state
-    auto_marked = current_marks ^ new_marks ^ read_auto_marked(api, file, row_range, row_count)
+    auto_marked_series = get_or_create_series(file, AUTO_MARKED_COLUMN, None)
+    previous_auto_marked = np.nan_to_num(auto_marked_series.getNumbers(value_range)).astype(np.int8)
+    auto_marked = current_marks ^ new_marks ^ previous_auto_marked
 
-    api.addSeries(file, AMPLITUDE_COLUMN, None)
-    api.writeSeriesValues(file, row_range, AMPLITUDE_COLUMN, amplitudes)
-    api.addSeries(file, AUTO_MARKED_COLUMN, None)
-    api.writeSeriesValues(file, row_range, AUTO_MARKED_COLUMN, auto_marked)
-    api.writeMarks(file, row_range, np.flatnonzero(new_marks))
+    get_or_create_series(file, AMPLITUDE_COLUMN, None).setNumbers(amplitudes, start)
+    auto_marked_series.setNumbers(auto_marked, start)
+    file.removeMarkIndices(np.flatnonzero(current_marks > new_marks) + start)
+    file.addMarkIndices(np.flatnonzero(new_marks) + start)
 
 
 main()

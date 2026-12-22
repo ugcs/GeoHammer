@@ -20,7 +20,6 @@ import com.ugcs.geohammer.mcp.tool.GetFileSummary;
 import com.ugcs.geohammer.mcp.tool.GetFileSampling;
 import com.ugcs.geohammer.mcp.tool.GetGprSummary;
 import com.ugcs.geohammer.mcp.tool.GetGridImage;
-import com.ugcs.geohammer.mcp.tool.GetPythonPath;
 import com.ugcs.geohammer.mcp.tool.GetScreenshot;
 import com.ugcs.geohammer.mcp.tool.GetScriptCode;
 import com.ugcs.geohammer.mcp.tool.GetSeriesSummary;
@@ -43,7 +42,6 @@ import com.ugcs.geohammer.mcp.tool.RunScript;
 import com.ugcs.geohammer.mcp.tool.SelectFile;
 import com.ugcs.geohammer.mcp.tool.SelectSeries;
 import com.ugcs.geohammer.mcp.tool.SetGridFilter;
-import com.ugcs.geohammer.mcp.tool.SetPythonPath;
 import com.ugcs.geohammer.mcp.tool.SplitLine;
 import com.ugcs.geohammer.mcp.tool.Undo;
 import com.ugcs.geohammer.mcp.tool.SetSeriesValues;
@@ -116,8 +114,6 @@ public class McpTools {
         register(new GetScriptCode(api));
         register(new RunScript(api));
         register(new CreateScript(api));
-        register(new GetPythonPath(api));
-        register(new SetPythonPath(api));
     }
 
     private void register(McpTool tool) {

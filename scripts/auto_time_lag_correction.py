@@ -330,10 +330,11 @@ def estimate_shift(pairs, values, max_shift, coarse_step, tolerance):
     return LagEstimate(len(pairs), forward_shifts, backward_shifts, tolerance)
 
 
-def get_or_create_series(file, name, unit):
+def write_series(file, name, unit, values):
     if name in [series.getName() for series in file.listSeries()]:
-        return file.getSeries(name)
-    return file.createSeries(name, unit, None)
+        file.getSeries(name).setValues(values, 0)
+    else:
+        file.createSeries(name, unit, values)
 
 
 def main():
@@ -382,7 +383,7 @@ def main():
     result = np.full(values.size, np.nan)
     result[ok] = values[shifted[ok]]
     unit = file.getSeries(value_col).getSummary().unit()
-    get_or_create_series(file, base + LAG_SUFFIX, unit).setValues(result, 0)
+    write_series(file, base + LAG_SUFFIX, unit, result)
 
 
 main()

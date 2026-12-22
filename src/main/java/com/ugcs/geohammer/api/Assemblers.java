@@ -309,7 +309,7 @@ public final class Assemblers {
 			// a script with no templates is never offered in the UI
 			templates.add(CSV_TEMPLATE);
 		}
-		return new ScriptMetadata(fileName, displayName, parameters, templates, schema.operatingSystems(), false);
+		return new ScriptMetadata(fileName, displayName, parameters, templates, schema.operatingSystems(), false, false);
 	}
 
 	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.model.ScriptParameter parameter) {

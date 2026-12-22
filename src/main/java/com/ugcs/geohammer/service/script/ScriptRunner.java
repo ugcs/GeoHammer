@@ -27,6 +27,7 @@ import com.ugcs.geohammer.service.script.execution.ScriptExecutor;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptSourceType;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Tasks;
 import javafx.application.Platform;
@@ -157,10 +158,15 @@ public class ScriptRunner {
 		try {
 			executor.execute(sgyFile, scriptFile, metadata, params, onOutput);
 		} finally {
-			if (sgyFile.getVersion() == version) {
-				snapshot.discard();
-			} else {
-				snapshots.add(snapshot);
+			boolean isChanged = sgyFile.getVersion() != version;
+			if (snapshot != null) {
+				if (isChanged) {
+					snapshots.add(snapshot);
+				} else {
+					snapshot.discard();
+				}
+			}
+			if (isChanged) {
 				Platform.runLater(() -> model.reload(sgyFile));
 			}
 		}
@@ -172,7 +178,11 @@ public class ScriptRunner {
 		}
 	}
 
-	private FileSnapshot<?> createSnapshot(SgyFile sgyFile, ScriptMetadata metadata) {
+	private @Nullable FileSnapshot<?> createSnapshot(SgyFile sgyFile, ScriptMetadata metadata) {
+		// API operations of the script add their own undo steps
+		if (metadata.stepwiseUndo() && ScriptSourceType.of(sgyFile, metadata) == ScriptSourceType.DATA) {
+			return null;
+		}
 		if (sgyFile instanceof TraceFile traceFile && !metadata.hasLineParameter()) {
 			return traceFile.createSnapshotWithTraces();
 		}

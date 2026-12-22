@@ -31,18 +31,15 @@ import com.ugcs.geohammer.service.palette.SpectrumType;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.util.Result;
-import jep.NDArray;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -252,7 +249,7 @@ class AssemblersTest {
                 "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                 "10", true, null, 1.0, 100.0, null, null);
         ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", List.of(window), List.of("csv"),
-                List.of("win"), false);
+                List.of("win"), false, false);
 
         ScriptSchema schema = Assemblers.toScriptSchema(metadata);
 
@@ -273,7 +270,7 @@ class AssemblersTest {
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
                         "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                         "10", true, null, 1.0, 100.0, null, null)),
-                List.of("MagNIMBUS"), List.of("win"), false), metadata);
+                List.of("MagNIMBUS"), List.of("win"), false, false), metadata);
     }
 
     @Test
@@ -282,7 +279,7 @@ class AssemblersTest {
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
-        assertEquals(new ScriptMetadata("smooth.py", "smooth", List.of(), List.of("csv"), null, false), metadata);
+        assertEquals(new ScriptMetadata("smooth.py", "smooth", List.of(), List.of("csv"), null, false, false), metadata);
     }
 
     @Test

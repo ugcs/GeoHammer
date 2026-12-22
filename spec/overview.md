@@ -92,7 +92,7 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
 - **Python scripts**: one bundled CPython (`assembly/python/<os>-<arch>.zip`, unpacked into `~/.geohammer/python`)
   runs every script; no system Python is used. `ScriptRunner` runs a script on files, one undo step per run. Scripts
   run as a process, or with `"embedded": true` inside the JVM through Jep, reading and writing open files through
-  `script_context.api()` (`Api`).
+  `script_context.api()` (`Api`). With `"stepwise_undo": true` the runner adds no undo step: API operations add theirs.
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in

@@ -124,10 +124,15 @@ def cluster_by_radius_2d(
 
     return result
 
-def get_or_create_series(file, name, unit):
-    if name in [series.getName() for series in file.listSeries()]:
-        return file.getSeries(name)
-    return file.createSeries(name, unit, None)
+def has_series(file, name):
+    return name in [series.getName() for series in file.listSeries()]
+
+
+def write_series(file, name, values):
+    if has_series(file, name):
+        file.getSeries(name).setValues(values, 0)
+    else:
+        file.createSeries(name, None, values)
 
 
 def main():
@@ -160,12 +165,15 @@ def main():
     new_marks[list(clustered_map.keys())] = 1
 
     # auto-marked toggles where the script changed the marked state
-    auto_marked_series = get_or_create_series(file, AUTO_MARKED_COLUMN, None)
-    previous_auto_marked = np.nan_to_num(api.toNdArray(auto_marked_series.getValues(value_range))).astype(np.int8)
+    previous_auto_marked = np.zeros(row_count, dtype=np.int8)
+    if has_series(file, AUTO_MARKED_COLUMN):
+        auto_marked_values = file.getSeries(AUTO_MARKED_COLUMN).getValues(value_range)
+        previous_auto_marked = np.nan_to_num(api.toNdArray(auto_marked_values)).astype(np.int8)
     auto_marked = current_marks ^ new_marks ^ previous_auto_marked
 
-    get_or_create_series(file, AMPLITUDE_COLUMN, None).setValues(amplitudes, 0)
-    auto_marked_series.setValues(auto_marked.astype(np.float64), 0)
+    write_series(file, AMPLITUDE_COLUMN, amplitudes)
+    # marks are set after the series: the undo step of the series restores them
+    write_series(file, AUTO_MARKED_COLUMN, auto_marked.astype(np.float64))
     file.removeMarks(np.flatnonzero(current_marks > new_marks).astype(np.int32))
     file.addMarks(np.flatnonzero(new_marks).astype(np.int32))
 

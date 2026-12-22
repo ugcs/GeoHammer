@@ -379,6 +379,7 @@ public final class McpAssemblers {
 		return new ScriptParameter(
 				requireString(node, "name"),
 				getString(node, "display_name"),
+				getString(node, "description"),
 				// tolerate "integer" for INTEGER
 				requireString(node, "type").toUpperCase(Locale.ROOT),
 				getBoolean(node, "required", false),
@@ -705,6 +706,9 @@ public final class McpAssemblers {
 		ObjectNode node = mapper.createObjectNode();
 		node.put("file_name", scriptSchema.fileName());
 		node.put("display_name", scriptSchema.displayName());
+		if (!Strings.isNullOrEmpty(scriptSchema.description())) {
+			node.put("description", scriptSchema.description());
+		}
 		ArrayNode templates = node.putArray("templates");
 		for (String template : scriptSchema.templates()) {
 			templates.add(template);
@@ -727,6 +731,9 @@ public final class McpAssemblers {
 		ObjectNode node = mapper.createObjectNode();
 		node.put("name", scriptParameter.name());
 		node.put("display_name", scriptParameter.displayName());
+		if (!Strings.isNullOrEmpty(scriptParameter.description())) {
+			node.put("description", scriptParameter.description());
+		}
 		node.put("type", scriptParameter.type());
 		node.put("required", scriptParameter.required());
 		if (!Strings.isNullOrEmpty(scriptParameter.defaultValue())) {

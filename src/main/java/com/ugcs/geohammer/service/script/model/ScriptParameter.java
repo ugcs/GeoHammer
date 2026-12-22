@@ -19,6 +19,7 @@ public record ScriptParameter(
         String name,
         @JsonProperty("display_name")
         String displayName,
+        @Nullable String description,
         ParameterType type,
         @JsonProperty("default_value")
         String defaultValue,

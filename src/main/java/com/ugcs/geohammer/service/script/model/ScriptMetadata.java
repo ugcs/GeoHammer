@@ -20,6 +20,7 @@ public record ScriptMetadata(
         String filename,
         @JsonProperty("display_name")
         String displayName,
+        @Nullable String description,
         List<ScriptParameter> parameters,
         List<String> templates,
         @JsonProperty("operating_systems")

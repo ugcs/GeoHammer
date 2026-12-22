@@ -8,6 +8,7 @@ public record ScriptParameter(
         // name of the option the value is passed to the script with
         String name,
         @Nullable String displayName,
+        @Nullable String description,
         // name of the parameter type, as listed by the API
         String type,
         boolean required,

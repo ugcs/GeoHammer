@@ -143,5 +143,5 @@ GPR files only:
 
 | Call | Result |
 |---|---|
-| `getSchema()` | `fileName()`, `displayName()`, `templates()`, `operatingSystems()`, `parameters()` |
+| `getSchema()` | `fileName()`, `displayName()`, `description()`, `templates()`, `operatingSystems()`, `parameters()` |
 | `getCode()` | Python source of the script |

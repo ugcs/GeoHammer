@@ -74,6 +74,7 @@ public class CreateScript extends McpTool {
                 "Script file name without extension; letters, digits, underscore and dash only.");
         McpAssemblers.addProperty(schema, "display_name", "string",
                 "Human-readable name shown in the UI; defaults to the file name.");
+        McpAssemblers.addProperty(schema, "description", "string", "What the script does.");
         McpAssemblers.addProperty(schema, "code", "string", "Python source code of the script.");
         ObjectNode createParams = McpAssemblers.addProperty(schema, "parameters", "array",
                 "Declared script parameters in UI order; each one is passed to the script as the "
@@ -102,6 +103,7 @@ public class CreateScript extends McpTool {
         McpAssemblers.addProperty(item, "name", "string",
                 "Option name passed to the script as --name; letters, digits and dashes.");
         McpAssemblers.addProperty(item, "display_name", "string", "Label shown in the UI; defaults to name.");
+        McpAssemblers.addProperty(item, "description", "string", "What the parameter means.");
         McpAssemblers.addEnumProperty(item, "type", api.listScriptParameterTypes(), "Parameter type.");
         McpAssemblers.addProperty(item, "default_value", "string",
                 "Initial value as a string, such as \"10\", \"5.0\", \"MEDIAN\" or \"false\"; "
@@ -129,6 +131,7 @@ public class CreateScript extends McpTool {
         ScriptSchema schema = new ScriptSchema(
                 McpAssemblers.requireString(args, "script"),
                 McpAssemblers.getString(args, "display_name"),
+                McpAssemblers.getString(args, "description"),
                 Nulls.toEmpty(McpAssemblers.getStrings(args, "templates")),
                 null,
                 Nulls.toEmpty(McpAssemblers.getScriptParameters(args, "parameters")));

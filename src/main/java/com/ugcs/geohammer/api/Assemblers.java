@@ -278,6 +278,7 @@ public final class Assemblers {
 		return new ScriptSchema(
 				metadata.filename(),
 				metadata.displayName(),
+				metadata.description(),
 				List.copyOf(Nulls.toEmpty(metadata.templates())),
 				metadata.operatingSystems(),
 				parameters);
@@ -309,7 +310,8 @@ public final class Assemblers {
 			// a script with no templates is never offered in the UI
 			templates.add(CSV_TEMPLATE);
 		}
-		return new ScriptMetadata(fileName, displayName, parameters, templates, schema.operatingSystems(), false, false);
+		return new ScriptMetadata(fileName, displayName, schema.description(), parameters, templates,
+				schema.operatingSystems(), false, false);
 	}
 
 	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.model.ScriptParameter parameter) {
@@ -319,6 +321,7 @@ public final class Assemblers {
 		return new ScriptParameter(
 				parameter.name(),
 				parameter.displayName(),
+				parameter.description(),
 				parameter.type() != null ? parameter.type().name() : null,
 				parameter.required(),
 				Strings.emptyToNull(parameter.defaultValue()),
@@ -336,6 +339,7 @@ public final class Assemblers {
 		return new com.ugcs.geohammer.service.script.model.ScriptParameter(
 				parameter.name(),
 				parameter.displayName(),
+				parameter.description(),
 				toScriptParameterType(parameter.type()),
 				parameter.defaultValue(),
 				parameter.required(),

@@ -33,9 +33,10 @@ public class ListScripts extends McpTool {
                 + "stdout. Returns for each script: file_name, display_name, templates (the file templates it "
                 + "applies to, matched against template_name of the file in {{list_files}}; \"csv\" means any CSV "
                 + "file), operating_systems (\"win\", \"mac\", \"linux\"; set only for a script that does not run "
-                + "on every system) and parameters; a parameter has name, display_name, type, required, visible "
+                + "on every system), description when set, and parameters; a parameter has name, display_name, type, "
+                + "required, visible "
                 + "(true for every listed parameter: a hidden one gets its value from GeoHammer and is not "
-                + "listed) and, when set, default_value, enum_values, min, max and semantic.");
+                + "listed) and, when set, description, default_value, enum_values, min, max and semantic.");
         tool.set("inputSchema", McpAssemblers.objectSchema());
         return tool;
     }

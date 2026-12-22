@@ -57,7 +57,7 @@ public class ScriptService {
 
     // describes code that is not a stored script to the dependency check
     private static final ScriptMetadata CODE_METADATA = new ScriptMetadata(
-            "script_code.py", "Script code", List.of(), List.of(), null, true, false);
+            "script_code.py", "Script code", null, List.of(), List.of(), null, true, false);
 
     private final ScriptRunner scriptRunner;
 

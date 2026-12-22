@@ -246,45 +246,47 @@ class AssemblersTest {
     void toScriptSchema_script_returnsItsParameters() {
         com.ugcs.geohammer.service.script.model.ScriptParameter window =
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
-                "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
+                "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                 "10", true, null, 1.0, 100.0, null, null);
-        ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", List.of(window), List.of("csv"),
-                List.of("win"), false, false);
+        ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", "Smooths a series", List.of(window),
+                List.of("csv"), List.of("win"), false, false);
 
         ScriptSchema schema = Assemblers.toScriptSchema(metadata);
 
-        assertEquals(new ScriptSchema("smooth.py", "Smooth", List.of("csv"), List.of("win"), List.of(
-                new ScriptParameter("window", "Window", "INTEGER", true, "10", null, 1.0, 100.0, true, null))),
+        assertEquals(new ScriptSchema("smooth.py", "Smooth", "Smooths a series", List.of("csv"), List.of("win"), List.of(
+                new ScriptParameter("window", "Window", "Window size", "INTEGER", true, "10", null, 1.0, 100.0,
+                        true, null))),
                 schema);
     }
 
     @Test
     void fromScriptSchema_schema_returnsItsMetadata() {
-        ScriptSchema schema = new ScriptSchema("smooth.py", "Smooth", List.of("MagNIMBUS"), List.of("win"),
-                List.of(new ScriptParameter("window", "Window", "integer", true, "10", null, 1.0, 100.0,
-                        null, null)));
+        ScriptSchema schema = new ScriptSchema("smooth.py", "Smooth", "Smooths a series", List.of("MagNIMBUS"),
+                List.of("win"), List.of(new ScriptParameter("window", "Window", "Window size", "integer", true, "10",
+                        null, 1.0, 100.0, null, null)));
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
-        assertEquals(new ScriptMetadata("smooth.py", "Smooth", List.of(
+        assertEquals(new ScriptMetadata("smooth.py", "Smooth", "Smooths a series", List.of(
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
-                        "window", "Window", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
+                        "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                         "10", true, null, 1.0, 100.0, null, null)),
                 List.of("MagNIMBUS"), List.of("win"), false, false), metadata);
     }
 
     @Test
     void fromScriptSchema_nameOnly_setsExtensionDisplayNameAndCsvTemplate() {
-        ScriptSchema schema = new ScriptSchema("smooth", null, List.of(" "), null, List.of());
+        ScriptSchema schema = new ScriptSchema("smooth", null, null, List.of(" "), null, List.of());
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
-        assertEquals(new ScriptMetadata("smooth.py", "smooth", List.of(), List.of("csv"), null, false, false), metadata);
+        assertEquals(new ScriptMetadata("smooth.py", "smooth", null, List.of(), List.of("csv"), null, false, false),
+                metadata);
     }
 
     @Test
     void fromScriptParameter_unknownType_throws() {
-        ScriptParameter parameter = new ScriptParameter("window", null, "number", false, null,
+        ScriptParameter parameter = new ScriptParameter("window", null, null, "number", false, null,
                 null, null, null, null, null);
 
         assertThrows(IllegalArgumentException.class, () -> Assemblers.fromScriptParameter(parameter));
@@ -294,12 +296,12 @@ class AssemblersTest {
     void toScriptParameter_semanticColumnWithoutDefault_isHiddenAndHasNoDefaultValue() {
         com.ugcs.geohammer.service.script.model.ScriptParameter column =
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
-                "latitude-column", null, com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.COLUMN_NAME,
+                "latitude-column", null, null, com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.COLUMN_NAME,
                 null, false, null, null, null, null, "Latitude");
 
         ScriptParameter parameter = Assemblers.toScriptParameter(column);
 
-        assertEquals(new ScriptParameter("latitude-column", "latitude-column", "COLUMN_NAME", false, null,
+        assertEquals(new ScriptParameter("latitude-column", "latitude-column", null, "COLUMN_NAME", false, null,
                 null, null, null, false, "Latitude"), parameter);
     }
 

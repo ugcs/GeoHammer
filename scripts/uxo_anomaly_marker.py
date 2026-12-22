@@ -132,8 +132,8 @@ def get_or_create_series(file, name, unit):
 
 def main():
     params = script_context.params()
-    source = script_context.sources()[0]
-    file, value_range = script_context.api().getFile(source.path()), source.range()
+    file = script_context.api().getFile(script_context.sources()[0].path())
+    value_range = file.getValueRange()
     column = params.get("column")
     threshold = params.get("threshold")
     window = params.get("window")
@@ -154,9 +154,7 @@ def main():
         amplitudes[row] = amplitude
 
     current_marks = np.zeros(row_count, dtype=np.int8)
-    start = value_range.start()
-    marks = file.getMarkIndices()
-    current_marks[marks[(marks >= start) & (marks < value_range.end())] - start] = 1
+    current_marks[file.getMarkIndices()] = 1
     new_marks = np.zeros(row_count, dtype=np.int8) if clear_marks else current_marks.copy()
     new_marks[list(clustered_map.keys())] = 1
 
@@ -165,10 +163,10 @@ def main():
     previous_auto_marked = np.nan_to_num(auto_marked_series.getNumbers(value_range)).astype(np.int8)
     auto_marked = current_marks ^ new_marks ^ previous_auto_marked
 
-    get_or_create_series(file, AMPLITUDE_COLUMN, None).setNumbers(amplitudes, start)
-    auto_marked_series.setNumbers(auto_marked, start)
-    file.removeMarkIndices(np.flatnonzero(current_marks > new_marks) + start)
-    file.addMarkIndices(np.flatnonzero(new_marks) + start)
+    get_or_create_series(file, AMPLITUDE_COLUMN, None).setNumbers(amplitudes, 0)
+    auto_marked_series.setNumbers(auto_marked.astype(float), 0)
+    file.removeMarkIndices(np.flatnonzero(current_marks > new_marks))
+    file.addMarkIndices(np.flatnonzero(new_marks))
 
 
 main()

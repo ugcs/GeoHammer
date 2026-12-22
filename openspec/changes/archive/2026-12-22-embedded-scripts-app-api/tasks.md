@@ -15,7 +15,7 @@
 
 - [x] 2.1 Add the `NDArray` methods `getNumbers` and `setNumbers` of `SeriesApi`, `getMarkIndices`, `addMarkIndices` and
       `removeMarkIndices` of `FileApi`; verify with `mvn -Dtest=AssemblersTest test`
-- [x] 2.2 Pass `Api` and a `ValueRange` to embedded scripts and remove `GeoHammerApi`
+- [x] 2.2 Pass `Api` and the file path to embedded scripts and remove `GeoHammerApi`
 - [x] 2.3 Rewrite `auto_time_lag_correction.py` and `uxo_anomaly_marker.py`; verify that the results equal those of the
       process versions on the same file
 

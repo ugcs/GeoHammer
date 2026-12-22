@@ -336,21 +336,10 @@ def get_or_create_series(file, name, unit):
     return file.createSeries(name, unit, None)
 
 
-def read_line_ranges(file, value_range):
-    # file lines as [start, end) ranges within the value range
-    ranges = []
-    for line in file.listLines():
-        start = max(line.range().start(), value_range.start()) - value_range.start()
-        end = min(line.range().end(), value_range.end()) - value_range.start()
-        if start < end:
-            ranges.append((start, end))
-    return ranges
-
-
 def main():
     params = script_context.params()
-    source = script_context.sources()[0]
-    file, value_range = script_context.api().getFile(source.path()), source.range()
+    file = script_context.api().getFile(script_context.sources()[0].path())
+    value_range = file.getValueRange()
     value_col = params.get("column") or "TMI"
 
     values = file.getSeries(value_col).getNumbers(value_range)
@@ -358,7 +347,7 @@ def main():
     lon = file.getSeries(params.get("longitude-column")).getNumbers(value_range)
     x, y = fill_repeated_positions(*to_local_meters(lat, lon))
 
-    line_ranges = read_line_ranges(file, value_range)
+    line_ranges = [(line.range().start(), line.range().end()) for line in file.listLines()]
     line_starts, line_ends = line_bounds(line_ranges, values.size)
     segments = detect_segments(x, y, line_starts, line_ends)
 
@@ -392,7 +381,7 @@ def main():
     result = np.full(values.size, np.nan)
     result[ok] = values[shifted[ok]]
     unit = file.getSeries(value_col).getSummary().unit()
-    get_or_create_series(file, base + LAG_SUFFIX, unit).setNumbers(result, value_range.start())
+    get_or_create_series(file, base + LAG_SUFFIX, unit).setNumbers(result, 0)
 
 
 main()

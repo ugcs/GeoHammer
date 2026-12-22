@@ -529,14 +529,15 @@ An embedded script SHALL add marks at given rows and remove marks from given row
 - **WHEN** an embedded script removes the mark of row 3 and adds marks at rows 5 and 70
 - **THEN** after the run rows 5 and 70 are marked and row 3 is not
 
-### Requirement: Line parameter limits embedded scripts to one line
+### Requirement: Embedded scripts get the selected line
 
-When an embedded script has a line parameter, the range of rows it gets SHALL be the rows of the selected line.
-Without a line parameter the range SHALL be all rows of the file.
+When an embedded script has a line parameter, it SHALL get the index of the selected line and SHALL be able to read
+the range of rows of that line. The script itself limits its work to that range. A run with a line the file does not
+have SHALL fail before the script starts.
 
 #### Scenario: Script on one line
 - **WHEN** an embedded script with a line parameter runs on line 2 of a file with three lines, and reads and
-  writes a column in the range it got
+  writes a column in the range of that line
 - **THEN** it gets the values of line 2 only, and the column values of lines 1 and 3 are unchanged
 
 ### Requirement: Embedded script output and errors

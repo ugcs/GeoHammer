@@ -9,7 +9,6 @@ import java.util.function.Consumer;
 import com.ugcs.geohammer.analytics.EventSender;
 import com.ugcs.geohammer.analytics.EventsFactory;
 import com.ugcs.geohammer.api.Api;
-import com.ugcs.geohammer.api.domain.ValueRange;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.model.IndexRange;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
@@ -73,12 +72,7 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 				copy = temporaryCopyService.create(sgyFile, lineRange);
 				source = new RawSource(copy.getAbsolutePath());
 			}
-			case DATA -> {
-				ValueRange range = lineRange != null
-						? new ValueRange(lineRange.from(), lineRange.to())
-						: new ValueRange(0, sgyFile.getGeoData().size());
-				source = new DataSource(Check.notNull(sgyFile.getFile()).getAbsolutePath(), range);
-			}
+			case DATA -> source = new DataSource(Check.notNull(sgyFile.getFile()).getAbsolutePath());
 			default -> throw new IllegalStateException("Unsupported source type: " + sourceType);
 		}
 		try {

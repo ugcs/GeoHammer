@@ -9,7 +9,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.ugcs.geohammer.api.domain.ValueRange;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.source.DataSource;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
@@ -105,7 +104,7 @@ class JepInterpreterTest {
 
 	@Test
 	void callFromScriptIsRecognized() throws Exception {
-		DataSource source = new DataSource("test.csv", new ValueRange(0, 1));
+		DataSource source = new DataSource("test.csv");
 
 		execute("print(script_context.params()['interpreter'].isCalledByScript())",
 				new ScriptContext(null, List.of(source), Map.of("interpreter", interpreter)));
@@ -115,7 +114,7 @@ class JepInterpreterTest {
 	}
 
 	@Test
-	void exceptionFailsRunWithPythonMessage() throws Exception {
+	void exceptionFailsRunWithPythonMessage() {
 		IllegalStateException e = assertThrows(IllegalStateException.class,
 				() -> execute("x = 1\nraise ValueError('window too large')", createContext()));
 
@@ -159,7 +158,7 @@ class JepInterpreterTest {
 	}
 
 	private static ScriptContext createContext() {
-		DataSource source = new DataSource("test.csv", new ValueRange(0, 1));
+		DataSource source = new DataSource("test.csv");
 		return new ScriptContext(null, List.of(source), Map.of());
 	}
 

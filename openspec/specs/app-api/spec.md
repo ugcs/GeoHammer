@@ -119,13 +119,14 @@ SHALL be rejected.
 - **WHEN** a file has 100 values and a caller sets 20 values of a series starting at index 90
 - **THEN** the operation is rejected and no value is changed
 
-### Requirement: Series values are read as stored
+### Requirement: Series values are read and written as numbers
 
-Reading a range of a series SHALL return its values as the file holds them: a number, text, or an empty value.
-Statistics of a range SHALL count the empty and non-numeric values and SHALL be computed over the numbers only; when
-the range has no numbers, the statistics SHALL have no minimum, maximum, mean or percentiles. A decimated read SHALL
-split the range into buckets of consecutive values of the requested size and return one aggregate per bucket (mean,
-minimum, maximum or first), and an empty value for a bucket without numbers.
+Reading a range of a series SHALL return a number for every value that is a number and an empty value for a value
+that is empty or is not a number. Setting values of a series SHALL take numbers and empty values, and an empty value
+SHALL clear the value in the file. Statistics of a range SHALL count the empty and non-numeric values and SHALL be
+computed over the numbers only; when the range has no numbers, the statistics SHALL have no minimum, maximum, mean or
+percentiles. A decimated read SHALL split the range into buckets of consecutive values of the requested size and
+return one aggregate per bucket (mean, minimum, maximum or first), and an empty value for a bucket without numbers.
 
 #### Scenario: Values with gaps
 - **WHEN** a series holds 5, an empty value and 7 at indices 0 to 2 and a caller reads the range from 0 to 3
@@ -134,6 +135,14 @@ minimum, maximum or first), and an empty value for a bucket without numbers.
 #### Scenario: Statistics with gaps
 - **WHEN** a caller reads the statistics of that range
 - **THEN** one empty value is counted, the minimum is 5, the maximum is 7 and the mean is 6
+
+#### Scenario: Text value
+- **WHEN** a series holds the text `abc` at index 0 and a caller reads the range from 0 to 1
+- **THEN** an empty value is returned
+
+#### Scenario: Value cleared
+- **WHEN** a series holds 5 and 7 at indices 0 and 1 and a caller sets 6 and an empty value starting at index 0
+- **THEN** the series holds 6 at index 0 and an empty value at index 1
 
 #### Scenario: Decimated read
 - **WHEN** a series holds 1, 3, 5, 7 and two empty values at indices 0 to 5 and a caller reads the range from 0 to 6

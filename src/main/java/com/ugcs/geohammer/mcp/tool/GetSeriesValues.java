@@ -8,8 +8,6 @@ import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
 
-import java.util.List;
-
 public class GetSeriesValues extends McpTool {
 
     private final Api api;
@@ -29,6 +27,7 @@ public class GetSeriesValues extends McpTool {
                 + "Returns up to " + MAX_READ_COUNT + " values per call; "
                 + "use start and count to page through the data. Returns range, the values that were read "
                 + "(start, end exclusive, count), cut at the file bounds, and values. "
+                + "Values are numbers; a value that is empty or not a number is null. "
                 + "To analyse a whole large file, use {{export_csv}} instead of paging through it.");
         ObjectNode schema = McpAssemblers.objectSchema();
         McpAssemblers.addFileProperty(schema);
@@ -51,7 +50,7 @@ public class GetSeriesValues extends McpTool {
         count = Math.min(count, MAX_READ_COUNT);
         ValueRange range = file.getValueRange(start, count);
 
-        List<Object> seriesValues = series.getValues(range);
+        double[] seriesValues = series.getValues(range);
 
         ObjectNode result = McpAssemblers.newNode();
         result.set("range", McpAssemblers.valueRange(range));

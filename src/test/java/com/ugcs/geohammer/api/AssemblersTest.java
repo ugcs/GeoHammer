@@ -332,37 +332,4 @@ class AssemblersTest {
 
         assertEquals(new ScriptResult(false, null, "java.util.concurrent.CancellationException"), result);
     }
-
-    @Test
-    void toNumbers_nan_returnsNull() {
-        assertEquals(Arrays.asList(1.5, null), Assemblers.toNumbers(new NDArray<>(new double[]{1.5, Double.NaN})));
-        assertEquals(List.of(1.0, 0.0), Assemblers.toNumbers(new NDArray<>(new byte[]{1, 0})));
-    }
-
-    @Test
-    void toNumbers_unsignedArray_returnsUnsignedValues() {
-        assertEquals(List.of(1.0, 200.0), Assemblers.toNumbers(new NDArray<>(new byte[]{1, (byte) 200}, true)));
-        assertEquals(List.of(40000.0), Assemblers.toNumbers(new NDArray<>(new short[]{(short) 40000}, true)));
-        assertEquals(List.of(4e9), Assemblers.toNumbers(new NDArray<>(new int[]{(int) 4_000_000_000L}, true)));
-        assertEquals(List.of(0x1p64), Assemblers.toNumbers(new NDArray<>(new long[]{-1}, true)));
-    }
-
-    @Test
-    void toNumbers_booleanArray_returnsOnesAndZeros() {
-        assertEquals(List.of(1.0, 0.0), Assemblers.toNumbers(new NDArray<>(new boolean[]{true, false})));
-    }
-
-    @Test
-    void toNumberArray_emptyAndTextValues_returnsNan() {
-        assertArrayEquals(new double[]{7, Double.NaN, Double.NaN},
-                Assemblers.toNumberArray(Arrays.asList(7, null, "text")).getData());
-    }
-
-    @Test
-    void toIndices_longArray_returnsIntegers() {
-        assertEquals(List.of(5, 20), Assemblers.toIndices(new NDArray<>(new long[]{5, 20})));
-        assertEquals(List.of(40000), Assemblers.toIndices(new NDArray<>(new short[]{(short) 40000}, true)));
-        assertThrows(IllegalArgumentException.class,
-                () -> Assemblers.toIndices(new NDArray<>(new long[]{1, 2, 3, 4}, 2, 2)));
-    }
 }

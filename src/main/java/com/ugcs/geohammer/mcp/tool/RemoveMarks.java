@@ -7,8 +7,6 @@ import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
 
-import java.util.List;
-
 public class RemoveMarks extends McpTool {
 
     private final Api api;
@@ -43,7 +41,7 @@ public class RemoveMarks extends McpTool {
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
         Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
-        List<Integer> indices = McpAssemblers.getInts(args, "indices");
+        int[] indices = McpAssemblers.getIntArray(args, "indices");
         int numRemoved = indices != null
                 ? file.removeMarks(indices)
                 : file.removeAllMarks();

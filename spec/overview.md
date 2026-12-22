@@ -139,7 +139,10 @@ such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A
 `Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
 files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
 Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
-MCP tools do; methods for bulk values also take or return numpy arrays (`jep.NDArray`).
+MCP tools do. Bulk numbers (series values, mark indices, GPR samples) are taken and returned as primitive arrays
+(`double[]`, `int[]`, `double[][]`), with NaN for an empty value. In a script `Api.toNdArray` turns a returned array
+into a numpy array; an array argument is a Python list or a numpy array of exactly the element type (float64 for
+`double[]`, int32 for `int[]`), because Jep does not convert between dtypes.
 
 Checks and conversions are written in the API methods; logic large enough to stand apart goes to a service of the
 `api.service` package (`FileService`, `MarkService`, `SeriesService`, `CsvService`, `GprService`, `ImageService`,

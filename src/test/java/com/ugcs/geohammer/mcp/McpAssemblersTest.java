@@ -1,13 +1,16 @@
 package com.ugcs.geohammer.mcp;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ugcs.geohammer.api.domain.GridFilter;
 import com.ugcs.geohammer.api.domain.GridParams;
 import com.ugcs.geohammer.api.domain.GridSummary;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,5 +68,64 @@ class McpAssemblersTest {
         assertTrue(node.get("smoothing").asBoolean());
         assertEquals("histogram", node.get("palette").asText());
         assertEquals("vivid_rainbow", node.get("spectrum").asText());
+    }
+
+    @Test
+    void getIntArray_numbers_returnsInts() {
+        ObjectNode args = McpAssemblers.newNode();
+        args.putArray("indices").add(5).add(20);
+
+        assertArrayEquals(new int[]{5, 20}, McpAssemblers.getIntArray(args, "indices"));
+    }
+
+    @Test
+    void getIntArray_noField_returnsNull() {
+        assertNull(McpAssemblers.getIntArray(McpAssemblers.newNode(), "indices"));
+    }
+
+    @Test
+    void getIntArray_notNumbers_throws() {
+        ObjectNode textItem = McpAssemblers.newNode();
+        textItem.putArray("indices").add(5).add("20");
+        ObjectNode notArray = McpAssemblers.newNode();
+        notArray.put("indices", 5);
+
+        assertThrows(IllegalArgumentException.class, () -> McpAssemblers.getIntArray(textItem, "indices"));
+        assertThrows(IllegalArgumentException.class, () -> McpAssemblers.getIntArray(notArray, "indices"));
+    }
+
+    @Test
+    void getDoubleArray_nullItem_returnsNan() {
+        ObjectNode args = McpAssemblers.newNode();
+        args.putArray("values").add(1.5).addNull().add(7);
+
+        assertArrayEquals(new double[]{1.5, Double.NaN, 7}, McpAssemblers.getDoubleArray(args, "values"));
+    }
+
+    @Test
+    void getDoubleArray_noField_returnsNull() {
+        assertNull(McpAssemblers.getDoubleArray(McpAssemblers.newNode(), "values"));
+    }
+
+    @Test
+    void getDoubleArray_textItem_throws() {
+        ObjectNode args = McpAssemblers.newNode();
+        args.putArray("values").add(1.5).add("7");
+
+        assertThrows(IllegalArgumentException.class, () -> McpAssemblers.getDoubleArray(args, "values"));
+    }
+
+    @Test
+    void seriesValues_nan_writesNull() {
+        ArrayNode node = McpAssemblers.seriesValues(new double[]{1.5, Double.NaN, 7});
+
+        assertEquals("[1.5,null,7.0]", node.toString());
+    }
+
+    @Test
+    void gprSamples_nan_writesNull() {
+        ArrayNode node = McpAssemblers.gprSamples(new double[][]{{1, 2}, {Double.NaN, 4}});
+
+        assertEquals("[[1.0,2.0],[null,4.0]]", node.toString());
     }
 }

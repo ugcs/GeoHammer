@@ -6,9 +6,6 @@ import com.ugcs.geohammer.api.Api;
 import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.util.Nulls;
-
-import java.util.List;
 
 public class SetSeriesValues extends McpTool {
 
@@ -54,8 +51,8 @@ public class SetSeriesValues extends McpTool {
         Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
         Api.SeriesApi series = file.getSeries(McpAssemblers.requireString(args, "series"));
 
-        List<Number> values = McpAssemblers.getNumbers(args, "values");
-        if (Nulls.isNullOrEmpty(values)) {
+        double[] values = McpAssemblers.getDoubleArray(args, "values");
+        if (values == null || values.length == 0) {
             throw new IllegalArgumentException("values must be a non-empty array of numbers or nulls");
         }
 

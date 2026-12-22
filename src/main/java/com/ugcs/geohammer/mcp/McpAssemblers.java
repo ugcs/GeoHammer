@@ -201,6 +201,48 @@ public final class McpAssemblers {
 		return result;
 	}
 
+	public static int @Nullable [] getIntArray(JsonNode node, String fieldName) {
+		JsonNode value = node.get(fieldName);
+		if (value == null || value.isNull()) {
+			return null;
+		}
+		if (!value.isArray()) {
+			throw new IllegalArgumentException(fieldName + " must be an array of numbers");
+		}
+		int[] result = new int[value.size()];
+		for (int i = 0; i < result.length; i++) {
+			JsonNode item = value.get(i);
+			if (!item.canConvertToInt()) {
+				throw new IllegalArgumentException(fieldName + " must be an array of numbers");
+			}
+			result[i] = item.asInt();
+		}
+		return result;
+	}
+
+	// a null item becomes NaN
+	public static double @Nullable [] getDoubleArray(JsonNode node, String fieldName) {
+		JsonNode value = node.get(fieldName);
+		if (value == null || value.isNull()) {
+			return null;
+		}
+		if (!value.isArray()) {
+			throw new IllegalArgumentException(fieldName + " must be an array of numbers or nulls");
+		}
+		double[] result = new double[value.size()];
+		for (int i = 0; i < result.length; i++) {
+			JsonNode item = value.get(i);
+			if (item.isNull()) {
+				result[i] = Double.NaN;
+			} else if (item.isNumber()) {
+				result[i] = item.asDouble();
+			} else {
+				throw new IllegalArgumentException(fieldName + " must be an array of numbers or nulls");
+			}
+		}
+		return result;
+	}
+
 	// a value that is not a string is kept as its JSON text
 	@Nullable
 	public static Map<String, String> getStringMap(JsonNode node, String fieldName) {
@@ -563,15 +605,13 @@ public final class McpAssemblers {
 		return node;
 	}
 
-	public static ArrayNode seriesValues(List<?> seriesValues) {
+	public static ArrayNode seriesValues(double[] seriesValues) {
 		ArrayNode node = mapper.createArrayNode();
-		for (Object value : Nulls.toEmpty(seriesValues)) {
-			if (value instanceof Number number) {
-				node.add(number.doubleValue());
-			} else if (value instanceof String string) {
-				node.add(string);
-			} else {
+		for (double value : seriesValues) {
+			if (Double.isNaN(value)) {
 				node.addNull();
+			} else {
+				node.add(value);
 			}
 		}
 		return node;
@@ -618,12 +658,16 @@ public final class McpAssemblers {
 		return node;
 	}
 
-	public static ArrayNode gprSamples(List<List<Double>> gprSamples) {
+	public static ArrayNode gprSamples(double[][] gprSamples) {
 		ArrayNode node = mapper.createArrayNode();
-		for (List<Double> gprTrace : gprSamples) {
+		for (double[] gprTrace : gprSamples) {
 			ArrayNode item = node.addArray();
-			for (Double gprSample : gprTrace) {
-				item.add(gprSample);
+			for (double gprSample : gprTrace) {
+				if (Double.isNaN(gprSample)) {
+					item.addNull();
+				} else {
+					item.add(gprSample);
+				}
 			}
 		}
 		return node;

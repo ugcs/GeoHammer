@@ -7,8 +7,6 @@ import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
 
-import java.util.List;
-
 public class CreateSeries extends McpTool {
 
     private final Api api;
@@ -52,7 +50,7 @@ public class CreateSeries extends McpTool {
         Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
         String seriesName = McpAssemblers.requireString(args, "series");
         String unit = McpAssemblers.getString(args, "unit");
-        List<Number> values = McpAssemblers.getNumbers(args, "values");
+        double[] values = McpAssemblers.getDoubleArray(args, "values");
         Api.SeriesApi series = file.createSeries(seriesName, unit, values);
         return McpAssemblers.text(McpAssemblers.seriesSummary(series.getSummary()));
     }

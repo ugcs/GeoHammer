@@ -8,10 +8,9 @@ import com.ugcs.geohammer.model.LatLon;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GprServiceTest {
@@ -26,10 +25,10 @@ class GprServiceTest {
                 new float[] {10, 20, 30, 40},
                 new float[] {10, 20, 30, 40});
 
-        List<List<Double>> rows = gprService.getDecimatedSamples(file, 2, 2,
+        double[][] rows = gprService.getDecimatedSamples(file, 2, 2,
                 new ValueRange(0, 4), new ValueRange(0, 4));
 
-        assertEquals(List.of(List.of(2.5, 4.5), List.of(15.0, 35.0)), rows);
+        assertArrayEquals(new double[][] {{2.5, 4.5}, {15.0, 35.0}}, rows);
     }
 
     @Test
@@ -39,10 +38,10 @@ class GprServiceTest {
                 new float[] {3, 4, 5},
                 new float[] {5, 6, 7});
 
-        List<List<Double>> rows = gprService.getDecimatedSamples(file, 2, 2,
+        double[][] rows = gprService.getDecimatedSamples(file, 2, 2,
                 new ValueRange(0, 3), new ValueRange(0, 3));
 
-        assertEquals(List.of(List.of(2.5, 4.0), List.of(5.5, 7.0)), rows);
+        assertArrayEquals(new double[][] {{2.5, 4.0}, {5.5, 7.0}}, rows);
     }
 
     @Test
@@ -53,32 +52,32 @@ class GprServiceTest {
                 new float[] {20, 21, 22, 23},
                 new float[] {30, 31, 32, 33});
 
-        List<List<Double>> rows = gprService.getDecimatedSamples(file, 1, 1,
+        double[][] rows = gprService.getDecimatedSamples(file, 1, 1,
                 new ValueRange(1, 3), new ValueRange(2, 4));
 
-        assertEquals(List.of(List.of(12.0, 13.0), List.of(22.0, 23.0)), rows);
+        assertArrayEquals(new double[][] {{12.0, 13.0}, {22.0, 23.0}}, rows);
     }
 
     @Test
     void getDecimatedSamples_emptyRange_returnsNoRows() {
         TraceFile file = createFile(new float[] {1, 2});
 
-        List<List<Double>> rows = gprService.getDecimatedSamples(file, 1, 1,
+        double[][] rows = gprService.getDecimatedSamples(file, 1, 1,
                 new ValueRange(1, 1), new ValueRange(0, 2));
 
-        assertEquals(List.of(), rows);
+        assertArrayEquals(new double[0][], rows);
     }
 
     @Test
-    void getDecimatedSamples_shorterTrace_returnsNullForBucketWithoutSamples() {
+    void getDecimatedSamples_shorterTrace_returnsNanForBucketWithoutSamples() {
         TraceFile file = createFile(
                 new float[] {1, 2, 3, 4},
                 new float[] {5, 6});
 
-        List<List<Double>> rows = gprService.getDecimatedSamples(file, 1, 2,
+        double[][] rows = gprService.getDecimatedSamples(file, 1, 2,
                 new ValueRange(0, 2), new ValueRange(0, 4));
 
-        assertEquals(List.of(List.of(1.5, 3.5), Arrays.asList(5.5, null)), rows);
+        assertArrayEquals(new double[][] {{1.5, 3.5}, {5.5, Double.NaN}}, rows);
     }
 
     @Test

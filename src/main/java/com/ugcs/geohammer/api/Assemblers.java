@@ -41,10 +41,8 @@ import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.Result;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Templates;
-import jep.NDArray;
 
 import java.io.File;
-import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -372,65 +370,5 @@ public final class Assemblers {
 			message = error.getMessage() != null ? error.getMessage() : error.toString();
 		}
 		return new ScriptResult(result.isSuccess(), result.value(), message);
-	}
-
-	public static NDArray<double[]> toNumberArray(List<Object> values) {
-		double[] numbers = new double[values.size()];
-		for (int i = 0; i < numbers.length; i++) {
-			numbers[i] = values.get(i) instanceof Number number ? number.doubleValue() : Double.NaN;
-		}
-		return new NDArray<>(numbers);
-	}
-
-	public static List<Number> toNumbers(NDArray<?> array) {
-		Object data = getArrayData(array);
-		int length = Array.getLength(data);
-		List<Number> numbers = new ArrayList<>(length);
-		for (int i = 0; i < length; i++) {
-			double number = getNumber(data, i, array.isUnsigned());
-			numbers.add(Double.isNaN(number) ? null : number);
-		}
-		return numbers;
-	}
-
-	public static List<Integer> toIndices(NDArray<?> array) {
-		Object data = getArrayData(array);
-		int length = Array.getLength(data);
-		List<Integer> indices = new ArrayList<>(length);
-		for (int i = 0; i < length; i++) {
-			indices.add(Math.toIntExact(getInteger(data, i, array.isUnsigned())));
-		}
-		return indices;
-	}
-
-	private static double getNumber(Object data, int index, boolean unsigned) {
-		if (data instanceof boolean[] flags) {
-			return flags[index] ? 1 : 0;
-		}
-		if (!unsigned) {
-			return Array.getDouble(data, index);
-		}
-		long value = getInteger(data, index, true);
-		return value >= 0 ? value : Double.parseDouble(Long.toUnsignedString(value));
-	}
-
-	// Java has no unsigned types: Jep passes the bits of unsigned numbers in an array of the signed type
-	private static long getInteger(Object data, int index, boolean unsigned) {
-		long value = Array.getLong(data, index);
-		if (!unsigned) {
-			return value;
-		}
-		return switch (data) {
-			case byte[] bytes -> Byte.toUnsignedLong(bytes[index]);
-			case short[] shorts -> Short.toUnsignedLong(shorts[index]);
-			case int[] ints -> Integer.toUnsignedLong(ints[index]);
-			default -> value;
-		};
-	}
-
-	private static Object getArrayData(NDArray<?> array) {
-		Check.notNull(array);
-		Check.condition(array.getDimensions().length == 1, "Array must be one-dimensional");
-		return array.getData();
 	}
 }

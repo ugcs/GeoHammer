@@ -76,7 +76,7 @@ public class GetDecimatedSeriesValues extends McpTool {
         ObjectNode values = result.putObject("values");
         for (String seriesName : seriesNames) {
             Api.SeriesApi series = file.getSeries(seriesName);
-            List<Double> decimatedValues = series.getDecimatedValues(bucketSize, aggregation, range);
+            double[] decimatedValues = series.getDecimatedValues(bucketSize, aggregation, range);
             values.set(series.getName(), McpAssemblers.seriesValues(decimatedValues));
         }
         return McpAssemblers.text(result);

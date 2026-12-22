@@ -9,8 +9,6 @@ import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
 
-import java.util.List;
-
 public class GetDecimatedGprSamples extends McpTool {
 
     public static final int DEFAULT_TRACE_BUCKETS = 200;
@@ -86,7 +84,7 @@ public class GetDecimatedGprSamples extends McpTool {
         numSampleBuckets = Math.clamp(numSampleBuckets, 1, MAX_SAMPLE_BUCKETS);
         int sampleBucketSize = Math.max(1, (int) Math.ceil((double) sampleRange.size() / numSampleBuckets));
 
-        List<List<Double>> gprSamples = file.getDecimatedGprSamples(
+        double[][] gprSamples = file.getDecimatedGprSamples(
                 traceBucketSize, sampleBucketSize, traceRange, sampleRange);
 
         ObjectNode result = McpAssemblers.newNode();

@@ -6,9 +6,6 @@ import com.ugcs.geohammer.api.Api;
 import com.ugcs.geohammer.mcp.McpAssemblers;
 import com.ugcs.geohammer.mcp.McpSession;
 import com.ugcs.geohammer.mcp.McpTool;
-import com.ugcs.geohammer.util.Nulls;
-
-import java.util.List;
 
 public class AddMarks extends McpTool {
 
@@ -48,8 +45,8 @@ public class AddMarks extends McpTool {
     @Override
     public ObjectNode invoke(McpSession session, JsonNode args) throws Exception {
         Api.FileApi file = api.getFile(McpAssemblers.requireString(args, "file"));
-        List<Integer> indices = McpAssemblers.getInts(args, "indices");
-        if (Nulls.isNullOrEmpty(indices)) {
+        int[] indices = McpAssemblers.getIntArray(args, "indices");
+        if (indices == null || indices.length == 0) {
             throw new IllegalArgumentException("indices must be a non-empty array of value indices");
         }
         int numAdded = file.addMarks(indices);

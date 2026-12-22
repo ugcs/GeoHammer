@@ -13,12 +13,10 @@ import com.ugcs.geohammer.model.Model;
 import com.ugcs.geohammer.model.Semantic;
 import com.ugcs.geohammer.util.AuxElements;
 import com.ugcs.geohammer.util.Check;
-import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.Strings;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -72,7 +70,7 @@ public class SeriesService {
         Check.rangeInBounds(range.start(), range.size(), values.size());
     }
 
-    public List<Object> getValues(SgyFile file, String seriesName, ValueRange range) {
+    public double[] getValues(SgyFile file, String seriesName, ValueRange range) {
         requireColumn(file, seriesName);
         checkRange(file, range);
 
@@ -81,14 +79,17 @@ public class SeriesService {
         }
 
         List<GeoData> values = file.getGeoData();
-        List<Object> seriesValues = new ArrayList<>(range.size());
+        double[] seriesValues = new double[range.size()];
         for (int i = range.start(); i < range.end(); i++) {
-            seriesValues.add(values.get(i).getValue(seriesName));
+			Number number = values.get(i).getNumber(seriesName);
+            seriesValues[i - range.start()] = number != null
+                    ? number.doubleValue()
+                    : Double.NaN;
         }
         return seriesValues;
     }
 
-    public List<Double> getDecimatedValues(SgyFile file, String seriesName, int bucketSize,
+    public double[] getDecimatedValues(SgyFile file, String seriesName, int bucketSize,
             Aggregation aggregation, ValueRange range) {
         requireColumn(file, seriesName);
         checkRange(file, range);
@@ -102,7 +103,7 @@ public class SeriesService {
 
         List<GeoData> values = file.getGeoData();
         int numBuckets = (range.size() + bucketSize - 1) / bucketSize;
-        List<Double> decimated = new ArrayList<>(numBuckets);
+        double[] decimated = new double[numBuckets];
         for (int k = 0; k < numBuckets; k++) {
             int bucketFrom = range.start() + k * bucketSize;
             int bucketTo = Math.min(bucketFrom + bucketSize, range.end());
@@ -125,33 +126,36 @@ public class SeriesService {
                 n++;
             }
             if (n == 0) {
-                decimated.add(null);
+                decimated[k] = Double.NaN;
             } else if (aggregation == Aggregation.MEAN) {
-                decimated.add(aggregated / n);
+                decimated[k] = aggregated / n;
             } else {
-                decimated.add(aggregated);
+                decimated[k] = aggregated;
             }
         }
         return decimated;
     }
 
-    public void setValues(SgyFile file, String seriesName, List<Number> seriesValues, int start) {
+    public void setValues(SgyFile file, String seriesName, double[] seriesValues, int start) {
         Column column = requireColumn(file, seriesName);
         Check.condition(!column.isReadOnly(), "Series is read-only: " + seriesName);
 
-        if (Nulls.isNullOrEmpty(seriesValues)) {
+        if (seriesValues == null || seriesValues.length == 0) {
             return;
         }
 
         List<GeoData> values = file.getGeoData();
-        Check.rangeInBounds(start, seriesValues.size(), values.size());
+        Check.rangeInBounds(start, seriesValues.length, values.size());
 
-        for (int i = 0; i < seriesValues.size(); i++) {
-            values.get(start + i).setValue(seriesName, seriesValues.get(i));
+        for (int i = 0; i < seriesValues.length; i++) {
+            Double number = Double.isFinite(seriesValues[i])
+                    ? seriesValues[i]
+                    : null;
+            values.get(start + i).setValue(seriesName, number);
         }
     }
 
-    public void setValues(SgyFile file, String seriesName, List<Number> seriesValues) {
+    public void setValues(SgyFile file, String seriesName, double[] seriesValues) {
         setValues(file, seriesName, seriesValues, 0);
     }
 

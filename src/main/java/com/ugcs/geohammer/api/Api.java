@@ -68,6 +68,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -149,7 +150,34 @@ public class Api {
 		this.eventsFactory = Check.notNull(eventsFactory);
 	}
 
-	// common
+	public NDArray<Object> toNdArray(Object data) {
+		Check.notNull(data);
+
+		// 1d array
+		Class<?> elementType = data.getClass().getComponentType();
+		if (elementType == null || !elementType.isArray()) {
+			return new NDArray<>(data, Array.getLength(data));
+		}
+
+		// 2d array with equal-length rows
+		int numRows = Array.getLength(data);
+		int numColumns = numRows > 0
+				? Array.getLength(Array.get(data, 0))
+				: 0;
+		Object flat = Array.newInstance(elementType.getComponentType(), numRows * numColumns);
+		for (int i = 0; i < numRows; i++) {
+			Object row = Array.get(data, i);
+			Check.condition(Array.getLength(row) == numColumns,
+					"Rows must have the same length");
+			System.arraycopy(row, 0, flat, i * numColumns, numColumns);
+		}
+		return new NDArray<>(flat, numRows, numColumns);
+	}
+
+	public NDArray<Object> toNdArray(Object data, int numRows, int numColumns) {
+		Check.notNull(data);
+		return new NDArray<>(data, numRows, numColumns);
+	}
 
 	// PNG image of the app window as it is shown
 	public byte[] getScreenshot() {
@@ -463,39 +491,31 @@ public class Api {
 			Tasks.submitOnFxAndAwait(() -> traceTransform.cropLinesToRanges(file, indexRanges));
 		}
 
-		public NDArray<int[]> getMarkIndices() {
+		public int[] getMarks() {
 			SgyFile file = fileService.resolveFile(path);
-			return new NDArray<>(Tasks.submitOnFxAndAwait(() -> markService.getMarks(file)));
+			return Tasks.submitOnFxAndAwait(() -> markService.getMarks(file));
 		}
 
 		public boolean addMark(int valueIndex) {
-			return addMarks(List.of(valueIndex)) > 0;
+			return addMarks(new int[] { valueIndex }) > 0;
 		}
 
-		public int addMarks(List<Integer> valueIndices) {
+		public int addMarks(int[] valueIndices) {
 			Check.notNull(valueIndices);
 
 			SgyFile file = fileService.resolveFile(path);
 			return Tasks.submitOnFxAndAwait(() -> markService.addMarks(file, valueIndices));
 		}
 
-		public int addMarkIndices(NDArray<?> valueIndices) {
-			return addMarks(Assemblers.toIndices(valueIndices));
-		}
-
 		public boolean removeMark(int valueIndex) {
-			return removeMarks(List.of(valueIndex)) > 0;
+			return removeMarks(new int[] { valueIndex }) > 0;
 		}
 
-		public int removeMarks(List<Integer> valueIndices) {
+		public int removeMarks(int[] valueIndices) {
 			Check.notNull(valueIndices);
 
 			SgyFile file = fileService.resolveFile(path);
 			return Tasks.submitOnFxAndAwait(() -> markService.removeMarks(file, valueIndices));
-		}
-
-		public int removeMarkIndices(NDArray<?> valueIndices) {
-			return removeMarks(Assemblers.toIndices(valueIndices));
 		}
 
 		public int removeAllMarks() {
@@ -527,12 +547,12 @@ public class Api {
 			return seriesName != null ? new SeriesApi(path, seriesName) : null;
 		}
 
-		public SeriesApi createSeries(String seriesName, @Nullable String unit, List<Number> values)
+		public SeriesApi createSeries(String seriesName, @Nullable String unit, double[] values)
 				throws Exception {
 			SgyFile file = fileService.resolveFile(path);
 			// checked before the series is created:
 			// a failure after that would leave the series in the file
-			int numValues = Nulls.toEmpty(values).size();
+			int numValues = values != null ? values.length : 0;
 			Check.condition(numValues <= file.numTraces(),
 					"Too many values: " + numValues + ", file has " + file.numTraces() + " values");
 			return withUndo(file, () -> {
@@ -596,8 +616,8 @@ public class Api {
 		}
 
 		// mean sample values of the buckets of traceBucketSize x sampleBucketSize samples: a row per bucket
-		// of traces, a value per bucket of samples; null for a bucket that has no samples
-		public List<List<Double>> getDecimatedGprSamples(int traceBucketSize, int sampleBucketSize,
+		// of traces, a value per bucket of samples; NaN for a bucket that has no samples
+		public double[][] getDecimatedGprSamples(int traceBucketSize, int sampleBucketSize,
 				ValueRange traceRange, ValueRange sampleRange) {
 			TraceFile traceFile = fileService.resolveGprFile(path);
 			return gprService.getDecimatedSamples(traceFile, traceBucketSize, sampleBucketSize,
@@ -659,34 +679,30 @@ public class Api {
 			return seriesService.getStats(file, name, new ValueRange(0, file.numTraces()));
 		}
 
-		public List<Object> getValues(ValueRange range) {
+		public double[] getValues(ValueRange range) {
 			SgyFile file = fileService.resolveFile(path);
 			return seriesService.getValues(file, name, range);
 		}
 
-		public List<Object> getValues() {
+		public double[] getValues() {
 			SgyFile file = fileService.resolveFile(path);
 			return seriesService.getValues(file, name, new ValueRange(0, file.numTraces()));
 		}
 
-		public NDArray<double[]> getNumbers(ValueRange range) {
-			return Assemblers.toNumberArray(getValues(range));
-		}
-
-		public List<Double> getDecimatedValues(int bucketSize, Aggregation aggregation, ValueRange range) {
+		public double[] getDecimatedValues(int bucketSize, Aggregation aggregation, ValueRange range) {
 			SgyFile file = fileService.resolveFile(path);
 			return seriesService.getDecimatedValues(file, name, bucketSize, aggregation, range);
 		}
 
-		public List<Double> getDecimatedValues(int bucketSize, Aggregation aggregation) {
+		public double[] getDecimatedValues(int bucketSize, Aggregation aggregation) {
 			SgyFile file = fileService.resolveFile(path);
 			return seriesService.getDecimatedValues(file, name, bucketSize, aggregation,
 					new ValueRange(0, file.numTraces()));
 		}
 
-		public void setValues(List<Number> values, int start) throws Exception {
+		public void setValues(double[] values, int start) throws Exception {
 			SgyFile file = fileService.resolveFile(path);
-			if (Nulls.isNullOrEmpty(values)) {
+			if (values == null || values.length == 0) {
 				return;
 			}
 			withUndo(file, () -> {
@@ -695,11 +711,7 @@ public class Api {
 			});
 		}
 
-		public void setNumbers(NDArray<?> values, int start) throws Exception {
-			setValues(Assemblers.toNumbers(values), start);
-		}
-
-		public void setValues(List<Number> values) throws Exception {
+		public void setValues(double[] values) throws Exception {
 			setValues(values, 0);
 		}
 

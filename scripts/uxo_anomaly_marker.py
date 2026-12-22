@@ -132,7 +132,8 @@ def get_or_create_series(file, name, unit):
 
 def main():
     params = script_context.params()
-    file = script_context.api().getFile(script_context.sources()[0].path())
+    api = script_context.api()
+    file = api.getFile(script_context.sources()[0].path())
     value_range = file.getValueRange()
     column = params.get("column")
     threshold = params.get("threshold")
@@ -140,9 +141,9 @@ def main():
     radius = params.get("radius")
     clear_marks = params.get("clear-marks")
 
-    values = file.getSeries(column).getNumbers(value_range)
-    latitude = file.getSeries(params.get("latitude-column")).getNumbers(value_range)
-    longitude = file.getSeries(params.get("longitude-column")).getNumbers(value_range)
+    values = api.toNdArray(file.getSeries(column).getValues(value_range))
+    latitude = api.toNdArray(file.getSeries(params.get("latitude-column")).getValues(value_range))
+    longitude = api.toNdArray(file.getSeries(params.get("longitude-column")).getValues(value_range))
     row_count = len(values)
 
     index_to_range = markExtremes(values, threshold=threshold, window_width=window)
@@ -154,19 +155,19 @@ def main():
         amplitudes[row] = amplitude
 
     current_marks = np.zeros(row_count, dtype=np.int8)
-    current_marks[file.getMarkIndices()] = 1
+    current_marks[api.toNdArray(file.getMarks())] = 1
     new_marks = np.zeros(row_count, dtype=np.int8) if clear_marks else current_marks.copy()
     new_marks[list(clustered_map.keys())] = 1
 
     # auto-marked toggles where the script changed the marked state
     auto_marked_series = get_or_create_series(file, AUTO_MARKED_COLUMN, None)
-    previous_auto_marked = np.nan_to_num(auto_marked_series.getNumbers(value_range)).astype(np.int8)
+    previous_auto_marked = np.nan_to_num(api.toNdArray(auto_marked_series.getValues(value_range))).astype(np.int8)
     auto_marked = current_marks ^ new_marks ^ previous_auto_marked
 
-    get_or_create_series(file, AMPLITUDE_COLUMN, None).setNumbers(amplitudes, 0)
-    auto_marked_series.setNumbers(auto_marked.astype(float), 0)
-    file.removeMarkIndices(np.flatnonzero(current_marks > new_marks))
-    file.addMarkIndices(np.flatnonzero(new_marks))
+    get_or_create_series(file, AMPLITUDE_COLUMN, None).setValues(amplitudes, 0)
+    auto_marked_series.setValues(auto_marked.astype(np.float64), 0)
+    file.removeMarks(np.flatnonzero(current_marks > new_marks).astype(np.int32))
+    file.addMarks(np.flatnonzero(new_marks).astype(np.int32))
 
 
 main()

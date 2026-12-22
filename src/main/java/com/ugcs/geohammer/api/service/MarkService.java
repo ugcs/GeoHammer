@@ -11,7 +11,6 @@ import com.ugcs.geohammer.util.Check;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
@@ -36,7 +35,7 @@ public class MarkService {
 
     // returns the number of placed marks: an index that already has a mark
     // or is outside the file is skipped
-    public int addMarks(SgyFile file, Collection<Integer> valueIndices) {
+    public int addMarks(SgyFile file, int[] valueIndices) {
         Check.notNull(file);
         Check.notNull(valueIndices);
 
@@ -61,12 +60,16 @@ public class MarkService {
     }
 
     // removes all marks when value indices are not set; returns the number of removed marks
-    public int removeMarks(SgyFile file, @Nullable Collection<Integer> valueIndices) {
+    public int removeMarks(SgyFile file, int @Nullable [] valueIndices) {
         Check.notNull(file);
 
-        Set<Integer> toRemove = valueIndices != null
-                ? new HashSet<>(valueIndices)
-                : null;
+        Set<Integer> toRemove = null;
+        if (valueIndices != null) {
+            toRemove = new HashSet<>(valueIndices.length);
+            for (int valueIndex : valueIndices) {
+                toRemove.add(valueIndex);
+            }
+        }
 
         int numRemoved = 0;
         Iterator<BaseObject> it = file.getAuxElements().iterator();

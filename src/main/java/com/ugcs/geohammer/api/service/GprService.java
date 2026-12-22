@@ -6,15 +6,14 @@ import com.ugcs.geohammer.format.gpr.Trace;
 import com.ugcs.geohammer.util.Check;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
 import java.util.List;
 
 @Service
 public class GprService {
 
     // mean sample values of the buckets of traceBucketSize x sampleBucketSize samples: a row per bucket
-    // of traces, a value per bucket of samples; null for a bucket that has no samples
-    public List<List<Double>> getDecimatedSamples(TraceFile file, int traceBucketSize, int sampleBucketSize,
+    // of traces, a value per bucket of samples; NaN for a bucket that has no samples
+    public double[][] getDecimatedSamples(TraceFile file, int traceBucketSize, int sampleBucketSize,
             ValueRange traceRange, ValueRange sampleRange) {
         Check.notNull(file);
         Check.notNull(traceRange);
@@ -26,11 +25,16 @@ public class GprService {
         Check.rangeInBounds(traceRange.start(), traceRange.size(), traces.size());
         Check.rangeInBounds(sampleRange.start(), sampleRange.size(), file.maxSamples());
 
-        List<List<Double>> rows = new ArrayList<>((traceRange.size() + traceBucketSize - 1) / traceBucketSize);
-        for (int traceFrom = traceRange.start(); traceFrom < traceRange.end(); traceFrom += traceBucketSize) {
+        int numTraceBuckets = (traceRange.size() + traceBucketSize - 1) / traceBucketSize;
+        int numSampleBuckets = (sampleRange.size() + sampleBucketSize - 1) / sampleBucketSize;
+
+        double[][] rows = new double[numTraceBuckets][];
+        for(int traceBucket = 0; traceBucket < numTraceBuckets; traceBucket++) {
+            int traceFrom = traceRange.start() + traceBucket * traceBucketSize;
             int traceTo = Math.min(traceFrom + traceBucketSize, traceRange.end());
-            List<Double> row = new ArrayList<>((sampleRange.size() + sampleBucketSize - 1) / sampleBucketSize);
-            for (int sampleFrom = sampleRange.start(); sampleFrom < sampleRange.end(); sampleFrom += sampleBucketSize) {
+            double[] row = new double[numSampleBuckets];
+            for(int sampleBucket = 0; sampleBucket < numSampleBuckets; sampleBucket++) {
+                int sampleFrom = sampleRange.start() + sampleBucket * sampleBucketSize;
                 int sampleTo = Math.min(sampleFrom + sampleBucketSize, sampleRange.end());
                 double sum = 0;
                 int n = 0;
@@ -43,9 +47,9 @@ public class GprService {
                         n++;
                     }
                 }
-                row.add(n > 0 ? sum / n : null);
+                row[sampleBucket] = n > 0 ? sum / n : Double.NaN;
             }
-            rows.add(row);
+            rows[traceBucket] = row;
         }
         return rows;
     }

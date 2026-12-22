@@ -338,13 +338,14 @@ def get_or_create_series(file, name, unit):
 
 def main():
     params = script_context.params()
-    file = script_context.api().getFile(script_context.sources()[0].path())
+    api = script_context.api()
+    file = api.getFile(script_context.sources()[0].path())
     value_range = file.getValueRange()
     value_col = params.get("column") or "TMI"
 
-    values = file.getSeries(value_col).getNumbers(value_range)
-    lat = file.getSeries(params.get("latitude-column")).getNumbers(value_range)
-    lon = file.getSeries(params.get("longitude-column")).getNumbers(value_range)
+    values = api.toNdArray(file.getSeries(value_col).getValues(value_range))
+    lat = api.toNdArray(file.getSeries(params.get("latitude-column")).getValues(value_range))
+    lon = api.toNdArray(file.getSeries(params.get("longitude-column")).getValues(value_range))
     x, y = fill_repeated_positions(*to_local_meters(lat, lon))
 
     line_ranges = [(line.range().start(), line.range().end()) for line in file.listLines()]
@@ -381,7 +382,7 @@ def main():
     result = np.full(values.size, np.nan)
     result[ok] = values[shifted[ok]]
     unit = file.getSeries(value_col).getSummary().unit()
-    get_or_create_series(file, base + LAG_SUFFIX, unit).setNumbers(result, 0)
+    get_or_create_series(file, base + LAG_SUFFIX, unit).setValues(result, 0)
 
 
 main()

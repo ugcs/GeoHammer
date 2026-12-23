@@ -2,6 +2,7 @@ package com.ugcs.geohammer.service.script.execution;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -58,6 +59,7 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 		Check.notNull(scriptFile);
 		Check.notNull(metadata);
 
+		String code = Files.readString(scriptFile.toPath());
 		IndexRange lineRange = metadata.getLineRange(sgyFile, parameters);
 		eventSender.send(eventsFactory.createScriptExecutionStartedEvent(metadata.filename()));
 		Map<String, Object> typedParameters = metadata.parseParameters(metadata.resolveParameters(sgyFile, parameters));
@@ -74,7 +76,7 @@ public class EmbeddedScriptExecutor extends ScriptExecutor {
 		}
 		try {
 			ScriptContext context = new ScriptContext(apiProvider.getObject(), List.of(source), typedParameters);
-			jepInterpreter.execute(scriptFile, context, onOutput);
+			jepInterpreter.execute(code, context, onOutput);
 			if (copy != null && !metadata.hasLineParameter()) {
 				temporaryCopyService.loadBack(sgyFile, copy);
 			}

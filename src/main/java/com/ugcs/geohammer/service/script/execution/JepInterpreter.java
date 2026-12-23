@@ -1,6 +1,5 @@
 package com.ugcs.geohammer.service.script.execution;
 
-import java.io.File;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -42,13 +41,13 @@ public class JepInterpreter {
 		this.pythonEnvironment = pythonEnvironment;
 	}
 
-	public void execute(File scriptFile, ScriptContext context, Consumer<String> onOutput) throws InterruptedException {
-		Check.notNull(scriptFile);
+	public void execute(String code, ScriptContext context, Consumer<String> onOutput) throws InterruptedException {
+		Check.notNull(code);
 		Check.notNull(context);
 		Check.notNull(onOutput);
 
 		CompletableFuture<Void> result = CompletableFuture.runAsync(
-				() -> runScript(scriptFile, context, onOutput), jepThread);
+				() -> runScript(code, context, onOutput), jepThread);
 		try {
 			result.join();
 		} catch (CompletionException e) {
@@ -63,13 +62,13 @@ public class JepInterpreter {
 		return Thread.currentThread() == scriptThread;
 	}
 
-	private void runScript(File scriptFile, ScriptContext context, Consumer<String> onOutput) {
+	private void runScript(String code, ScriptContext context, Consumer<String> onOutput) {
 		configureJep(pythonEnvironment);
 		output.connect(onOutput);
 		scriptThread = Thread.currentThread();
 		try (SharedInterpreter interpreter = new SharedInterpreter()) {
 			interpreter.set("script_context", context);
-			interpreter.runScript(scriptFile.getAbsolutePath());
+			interpreter.exec(code);
 		} catch (JepException e) {
 			throw new IllegalStateException(e.getMessage(), e);
 		} finally {

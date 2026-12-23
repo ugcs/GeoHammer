@@ -1,6 +1,5 @@
 package com.ugcs.geohammer.service.script.execution;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -89,7 +88,7 @@ class JepInterpreterTest {
 		execute("print('first')", createContext());
 		List<String> next = new CopyOnWriteArrayList<>();
 
-		interpreter.execute(writeScript("print('second')"), createContext(), next::add);
+		interpreter.execute("print('second')", createContext(), next::add);
 
 		assertEquals(List.of("first"), output);
 		assertEquals(List.of("second"), next);
@@ -163,25 +162,18 @@ class JepInterpreterTest {
 	}
 
 	private void execute(String code, ScriptContext context) throws Exception {
-		interpreter.execute(writeScript(code), context, output::add);
+		interpreter.execute(code, context, output::add);
 	}
 
-	private Thread startExecution(String code, AtomicReference<Throwable> failure) throws Exception {
-		File script = writeScript(code);
+	private Thread startExecution(String code, AtomicReference<Throwable> failure) {
 		ScriptContext context = createContext();
 		return Thread.ofPlatform().start(() -> {
 			try {
-				interpreter.execute(script, context, output::add);
+				interpreter.execute(code, context, output::add);
 			} catch (Exception e) {
 				failure.set(e);
 			}
 		});
-	}
-
-	private File writeScript(String code) throws Exception {
-		File script = Files.createTempFile(scriptsDirectory, "script", ".py").toFile();
-		Files.writeString(script.toPath(), code);
-		return script;
 	}
 
 	private void waitForOutput(String line) throws InterruptedException {

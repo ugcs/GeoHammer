@@ -250,7 +250,7 @@ public class ScriptService {
                 Files.createFile(directory.resolve(module + PYTHON_EXTENSION));
             }
             scriptDependencies.prepare(CODE_METADATA, codeFile);
-            jepInterpreter.execute(codeFile, context, line -> appendOutput(output, line));
+            jepInterpreter.execute(code, context, line -> appendOutput(output, line));
             return Result.success(getOutputTail(output));
         } catch (InterruptedException e) {
             throw e;

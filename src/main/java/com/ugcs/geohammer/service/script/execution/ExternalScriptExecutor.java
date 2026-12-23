@@ -10,7 +10,11 @@ import java.util.function.Consumer;
 import com.ugcs.geohammer.analytics.EventSender;
 import com.ugcs.geohammer.analytics.EventsFactory;
 import com.ugcs.geohammer.format.SgyFile;
+import com.ugcs.geohammer.format.TraceFile;
 import com.ugcs.geohammer.model.IndexRange;
+import com.ugcs.geohammer.model.undo.FileSnapshot;
+import com.ugcs.geohammer.model.undo.UndoFrame;
+import com.ugcs.geohammer.model.undo.UndoModel;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
@@ -32,17 +36,20 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 
 	private final TemporaryCopyService temporaryCopyService;
 
+	private final UndoModel undoModel;
+
 	private final EventSender eventSender;
 
 	private final EventsFactory eventsFactory;
 
 	public ExternalScriptExecutor(CommandExecutor commandExecutor, PythonEnvironment pythonEnvironment,
 	                             ScriptPaths scriptPaths, TemporaryCopyService temporaryCopyService,
-	                             EventSender eventSender, EventsFactory eventsFactory) {
+	                             UndoModel undoModel, EventSender eventSender, EventsFactory eventsFactory) {
 		this.commandExecutor = commandExecutor;
 		this.pythonEnvironment = pythonEnvironment;
 		this.scriptPaths = scriptPaths;
 		this.temporaryCopyService = temporaryCopyService;
+		this.undoModel = undoModel;
 		this.eventSender = eventSender;
 		this.eventsFactory = eventsFactory;
 	}
@@ -67,10 +74,26 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 			}
 
 			if (!metadata.hasLineParameter()) {
-				temporaryCopyService.loadBack(sgyFile, tempFile);
+				loadBackWithUndo(sgyFile, tempFile);
 			}
 		} finally {
 			temporaryCopyService.delete(tempFile);
+		}
+	}
+
+	private void loadBackWithUndo(SgyFile sgyFile, File tempFile) throws IOException {
+		long version = sgyFile.getVersion();
+		FileSnapshot<?> snapshot = sgyFile instanceof TraceFile traceFile
+				? traceFile.createSnapshotWithTraces()
+				: sgyFile.createSnapshot();
+		try {
+			temporaryCopyService.loadBack(sgyFile, tempFile);
+		} finally {
+			if (sgyFile.getVersion() != version) {
+				undoModel.push(UndoFrame.of(snapshot));
+			} else if (snapshot != null) {
+				snapshot.discard();
+			}
 		}
 	}
 

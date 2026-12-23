@@ -311,7 +311,7 @@ public final class Assemblers {
 			templates.add(CSV_TEMPLATE);
 		}
 		return new ScriptMetadata(fileName, displayName, schema.description(), parameters, templates,
-				schema.operatingSystems(), false, false);
+				schema.operatingSystems(), false);
 	}
 
 	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.model.ScriptParameter parameter) {

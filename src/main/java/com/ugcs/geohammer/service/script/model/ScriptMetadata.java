@@ -26,9 +26,7 @@ public record ScriptMetadata(
         @JsonProperty("operating_systems")
         @Nullable List<String> operatingSystems,
         @JsonProperty("embedded")
-        boolean embedded,
-        @JsonProperty("stepwise_undo")
-        boolean stepwiseUndo
+        boolean embedded
 ) {
 	public boolean hasLineParameter() {
 		return findLineParameter() != null;

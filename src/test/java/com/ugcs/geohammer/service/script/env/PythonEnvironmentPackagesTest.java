@@ -37,7 +37,7 @@ class PythonEnvironmentPackagesTest {
 	private static final Path SCRIPTS = Path.of("scripts");
 
 	private static final ScriptMetadata METADATA = new ScriptMetadata("probe.py", "Probe", null, List.of(), List.of(),
-			null, false, false);
+			null, false);
 
 	@TempDir
 	Path directory;
@@ -65,7 +65,7 @@ class PythonEnvironmentPackagesTest {
 	void unsupportedOperatingSystemIsRejected() throws Exception {
 		File script = writeScript("os_script", "import os\n", "");
 		ScriptMetadata metadata = new ScriptMetadata("os_script.py", "OS script", null, List.of(), List.of(),
-				List.of("none"), false, false);
+				List.of("none"), false);
 
 		IllegalStateException e = assertThrows(IllegalStateException.class,
 				() -> createDependencies(pythonEnvironment).prepare(metadata, script));

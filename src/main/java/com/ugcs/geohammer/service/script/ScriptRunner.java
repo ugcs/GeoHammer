@@ -12,12 +12,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import com.ugcs.geohammer.format.SgyFile;
-import com.ugcs.geohammer.format.TraceFile;
 import com.ugcs.geohammer.model.Model;
-import com.ugcs.geohammer.model.undo.FileSnapshot;
-import com.ugcs.geohammer.model.undo.UndoFrame;
-import com.ugcs.geohammer.model.undo.UndoModel;
-import com.ugcs.geohammer.model.undo.UndoSnapshot;
 import com.ugcs.geohammer.service.TaskService;
 import com.ugcs.geohammer.service.script.env.DependencyImportException;
 import com.ugcs.geohammer.service.script.env.ScriptDependencies;
@@ -27,7 +22,6 @@ import com.ugcs.geohammer.service.script.execution.ScriptExecutor;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
-import com.ugcs.geohammer.service.script.model.ScriptSourceType;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Tasks;
 import javafx.application.Platform;
@@ -45,8 +39,6 @@ public class ScriptRunner {
 
 	private final ScriptPaths scriptPaths;
 
-	private final UndoModel undoModel;
-
 	private final Model model;
 
 	private final TaskService taskService;
@@ -56,13 +48,12 @@ public class ScriptRunner {
 	private final Map<SgyFile, ScriptMetadata> runningByFile = new ConcurrentHashMap<>();
 
 	public ScriptRunner(ExternalScriptExecutor externalExecutor, EmbeddedScriptExecutor embeddedExecutor,
-						ScriptDependencies dependencies, ScriptPaths scriptPaths, UndoModel undoModel, Model model,
+						ScriptDependencies dependencies, ScriptPaths scriptPaths, Model model,
 						TaskService taskService, ExecutorService executor) {
 		this.externalExecutor = externalExecutor;
 		this.embeddedExecutor = embeddedExecutor;
 		this.dependencies = dependencies;
 		this.scriptPaths = scriptPaths;
-		this.undoModel = undoModel;
 		this.model = model;
 		this.taskService = taskService;
 		this.executor = executor;
@@ -135,38 +126,22 @@ public class ScriptRunner {
 		File scriptFile = scriptPaths.findScriptFile(metadata.filename()).toFile();
 		dependencies.prepare(metadata, scriptFile);
 		ScriptExecutor scriptExecutor = metadata.embedded() ? embeddedExecutor : externalExecutor;
-		List<UndoSnapshot> snapshots = new ArrayList<>(files.size());
-		try {
-			for (SgyFile sgyFile : files) {
-				if (Thread.interrupted()) {
-					throw new InterruptedException();
-				}
-				executeOnFile(scriptExecutor, sgyFile, scriptFile, metadata, params, onOutput, snapshots);
+		for (SgyFile sgyFile : files) {
+			if (Thread.interrupted()) {
+				throw new InterruptedException();
 			}
-		} finally {
-			if (!snapshots.isEmpty()) {
-				undoModel.push(new UndoFrame(snapshots));
-			}
+			executeOnFile(scriptExecutor, sgyFile, scriptFile, metadata, params, onOutput);
 		}
 	}
 
 	private void executeOnFile(ScriptExecutor executor, SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-							   Map<String, String> params, Consumer<String> onOutput, List<UndoSnapshot> snapshots)
+							   Map<String, String> params, Consumer<String> onOutput)
 			throws InterruptedException, ScriptExecutionException {
 		long version = sgyFile.getVersion();
-		FileSnapshot<?> snapshot = createSnapshot(sgyFile, metadata);
 		try {
 			executor.execute(sgyFile, scriptFile, metadata, params, onOutput);
 		} finally {
-			boolean isChanged = sgyFile.getVersion() != version;
-			if (snapshot != null) {
-				if (isChanged) {
-					snapshots.add(snapshot);
-				} else {
-					snapshot.discard();
-				}
-			}
-			if (isChanged) {
+			if (sgyFile.getVersion() != version) {
 				Platform.runLater(() -> model.reload(sgyFile));
 			}
 		}
@@ -176,17 +151,6 @@ public class ScriptRunner {
 		for (SgyFile sgyFile : files) {
 			runningByFile.remove(sgyFile, metadata);
 		}
-	}
-
-	private @Nullable FileSnapshot<?> createSnapshot(SgyFile sgyFile, ScriptMetadata metadata) {
-		// API operations of the script add their own undo steps
-		if (metadata.stepwiseUndo() && ScriptSourceType.of(sgyFile, metadata) == ScriptSourceType.DATA) {
-			return null;
-		}
-		if (sgyFile instanceof TraceFile traceFile && !metadata.hasLineParameter()) {
-			return traceFile.createSnapshotWithTraces();
-		}
-		return sgyFile.createSnapshot();
 	}
 
 	private String buildTaskName(ScriptMetadata scriptMetadata, List<SgyFile> files) {

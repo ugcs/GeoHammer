@@ -32,8 +32,6 @@ print(f"{file.getPath()}: {np.count_nonzero(~np.isnan(values))} values")
 - A failed call raises a Python exception whose message is the reason of the failure.
 - A change is shown in the app at once and can be undone there by the user. Every changing call is a separate undo
   step. Changes of marks are not added to the undo history.
-- A stored script that changes files through this API sets `"stepwise_undo": true` in its description. Without it the
-  run adds one more undo step on top of the steps of its calls.
 - What the code prints is the output of the run.
 - Python packages that the code imports are installed on the first run.
 

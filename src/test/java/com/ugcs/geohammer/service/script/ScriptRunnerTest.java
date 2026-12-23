@@ -180,11 +180,11 @@ class ScriptRunnerTest {
 		EventsFactory eventsFactory = new EventsFactory();
 		return new ScriptRunner(
 				new ExternalScriptExecutor(commandExecutor, pythonEnvironment, scriptPaths, temporaryCopyService,
-						new IgnoredEvents(), eventsFactory),
+						null, new IgnoredEvents(), eventsFactory),
 				new EmbeddedScriptExecutor(new JepInterpreter(pythonEnvironment), null, temporaryCopyService,
 						new IgnoredEvents(), eventsFactory),
 				new ScriptDependencies(commandExecutor, pythonEnvironment, scriptPaths, ScriptTestSupport.IGNORED_STATUS),
-				scriptPaths, null, null, taskService, executor);
+				scriptPaths, null, taskService, executor);
 	}
 
 	// a cancelled run ends when its script stops

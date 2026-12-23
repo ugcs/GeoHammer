@@ -2,7 +2,6 @@
   "filename": "auto_time_lag_correction.py",
   "display_name": "Auto Time Lag Correction",
   "embedded": true,
-  "stepwise_undo": true,
   "parameters": [
     {
       "name": "column",

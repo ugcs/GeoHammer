@@ -249,7 +249,7 @@ class AssemblersTest {
                 "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                 "10", true, null, 1.0, 100.0, null, null);
         ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", "Smooths a series", List.of(window),
-                List.of("csv"), List.of("win"), false, false);
+                List.of("csv"), List.of("win"), false);
 
         ScriptSchema schema = Assemblers.toScriptSchema(metadata);
 
@@ -271,7 +271,7 @@ class AssemblersTest {
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
                         "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                         "10", true, null, 1.0, 100.0, null, null)),
-                List.of("MagNIMBUS"), List.of("win"), false, false), metadata);
+                List.of("MagNIMBUS"), List.of("win"), false), metadata);
     }
 
     @Test
@@ -280,7 +280,7 @@ class AssemblersTest {
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
-        assertEquals(new ScriptMetadata("smooth.py", "smooth", null, List.of(), List.of("csv"), null, false, false),
+        assertEquals(new ScriptMetadata("smooth.py", "smooth", null, List.of(), List.of("csv"), null, false),
                 metadata);
     }
 

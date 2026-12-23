@@ -62,7 +62,7 @@ class ExternalScriptExecutorTest {
 		ScriptTestSupport.prepareOrSkip(pythonEnvironment);
 		ScriptPaths scriptPaths = new ScriptPaths(directory.resolve("user"), SCRIPTS.toAbsolutePath());
 		scriptExecutor = new ExternalScriptExecutor(new CommandExecutor(executor), pythonEnvironment, scriptPaths,
-				new TemporaryCopyService(null), new IgnoredEvents(), new EventsFactory());
+				new TemporaryCopyService(null), null, new IgnoredEvents(), new EventsFactory());
 	}
 
 	@AfterEach

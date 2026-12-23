@@ -7,9 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScriptMetadataTest {
 
@@ -29,14 +27,6 @@ class ScriptMetadataTest {
 			  ]
 			}
 			""";
-
-	@Test
-	void readsStepwiseUndo() throws Exception {
-		String description = DESCRIPTION.replaceFirst("\\{", "{\"embedded\": true, \"stepwise_undo\": true,");
-
-		assertTrue(new ObjectMapper().readValue(description, ScriptMetadata.class).stepwiseUndo());
-		assertFalse(createMetadata().stepwiseUndo());
-	}
 
 	@Test
 	void convertsValuesToDeclaredTypes() throws Exception {

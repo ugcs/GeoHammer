@@ -2,31 +2,38 @@ package com.ugcs.geohammer.service.script.execution;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.ugcs.geohammer.analytics.EventSender;
-import com.ugcs.geohammer.analytics.EventsFactory;
+import com.ugcs.geohammer.Loader;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.TraceFile;
-import com.ugcs.geohammer.model.IndexRange;
+import com.ugcs.geohammer.model.FileManager;
+import com.ugcs.geohammer.model.Model;
 import com.ugcs.geohammer.model.undo.FileSnapshot;
 import com.ugcs.geohammer.model.undo.UndoFrame;
 import com.ugcs.geohammer.model.undo.UndoModel;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
-import com.ugcs.geohammer.service.script.model.ScriptMetadata;
-import com.ugcs.geohammer.service.script.model.ScriptValidationException;
-import com.ugcs.geohammer.service.script.source.TemporaryCopyService;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Command;
 import com.ugcs.geohammer.util.CommandExecutor;
+import com.ugcs.geohammer.util.FileNames;
+import javafx.application.Platform;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
-public class ExternalScriptExecutor extends ScriptExecutor {
+public class ExternalScriptExecutor implements ScriptExecutor {
+
+	private static final Logger log = LoggerFactory.getLogger(ExternalScriptExecutor.class);
 
 	private final CommandExecutor commandExecutor;
 
@@ -34,91 +41,112 @@ public class ExternalScriptExecutor extends ScriptExecutor {
 
 	private final ScriptPaths scriptPaths;
 
-	private final TemporaryCopyService temporaryCopyService;
+	private final Loader loader;
 
 	private final UndoModel undoModel;
 
-	private final EventSender eventSender;
+	private final FileManager fileManager;
 
-	private final EventsFactory eventsFactory;
+	private final Model model;
 
 	public ExternalScriptExecutor(CommandExecutor commandExecutor, PythonEnvironment pythonEnvironment,
-	                             ScriptPaths scriptPaths, TemporaryCopyService temporaryCopyService,
-	                             UndoModel undoModel, EventSender eventSender, EventsFactory eventsFactory) {
+	                             ScriptPaths scriptPaths, Loader loader, UndoModel undoModel,
+	                             FileManager fileManager, Model model) {
 		this.commandExecutor = commandExecutor;
 		this.pythonEnvironment = pythonEnvironment;
 		this.scriptPaths = scriptPaths;
-		this.temporaryCopyService = temporaryCopyService;
+		this.loader = loader;
 		this.undoModel = undoModel;
-		this.eventSender = eventSender;
-		this.eventsFactory = eventsFactory;
+		this.fileManager = fileManager;
+		this.model = model;
 	}
 
 	@Override
-	protected void runScript(SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-			Map<String, String> parameters, Consumer<String> onOutput)
-			throws IOException, InterruptedException, ScriptValidationException {
-		Check.notNull(sgyFile);
-		Check.notNull(scriptFile);
-		Check.notNull(metadata);
+	public void execute(String script, Map<String, Object> parameters, Consumer<String> onOutput)
+			throws IOException, InterruptedException {
+		Check.notNull(script);
+		Check.notNull(parameters);
 
-		IndexRange lineRange = metadata.getLineRange(sgyFile, parameters);
-		eventSender.send(eventsFactory.createScriptExecutionStartedEvent(metadata.filename()));
-		File tempFile = temporaryCopyService.create(sgyFile, lineRange);
+		String sourcePath = (String) Check.notNull(parameters.get(ScriptParameter.SOURCE_PATH));
+		SgyFile sgyFile = Check.notNull(fileManager.getFile(new File(sourcePath)));
+		File tempFile = createTempFile(sgyFile);
 		try {
-			Map<String, String> resolvedParameters = metadata.resolveParameters(sgyFile, parameters);
-			Command command = buildCommand(scriptFile, metadata, resolvedParameters, tempFile);
-			commandExecutor.execute(command, onOutput);
+			writeCopy(sgyFile, tempFile);
+			runProcess(script, parameters, tempFile, onOutput);
+
+			long version = sgyFile.getVersion();
+			FileSnapshot<?> snapshot = sgyFile instanceof TraceFile traceFile
+					? traceFile.createSnapshotWithTraces()
+					: sgyFile.createSnapshot();
+
+			loader.loadFrom(sgyFile, tempFile);
+
+			if (sgyFile.getVersion() != version) {
+				undoModel.push(UndoFrame.of(snapshot));
+				Platform.runLater(() -> model.reload(sgyFile));
+			}
+		} finally {
+			if (!tempFile.delete()) {
+				log.warn("Failed to delete temporary file: {}", tempFile);
+			}
+		}
+	}
+
+	private static File createTempFile(SgyFile sgyFile) throws IOException {
+		String fileName = Check.notNull(sgyFile.getFile()).getName();
+		String prefix = FileNames.removeExtension(fileName);
+		String suffix = "." + FileNames.getExtension(fileName);
+		return Files.createTempFile(prefix, suffix).toFile();
+	}
+
+	private static void writeCopy(SgyFile sgyFile, File tempFile) throws IOException {
+		if (sgyFile instanceof TraceFile) {
+			Path source = Check.notNull(sgyFile.getFile()).toPath();
+			Files.copy(source, tempFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		} else {
+			sgyFile.save(tempFile);
+		}
+	}
+
+	private void runProcess(String script, Map<String, Object> parameters, File tempFile, Consumer<String> onOutput)
+			throws IOException, InterruptedException {
+		Path scriptPath = Files.createTempFile("script", ".py");
+		try {
+			Files.writeString(scriptPath, script);
+			commandExecutor.execute(buildCommand(scriptPath, parameters, tempFile), onOutput);
 			if (Thread.interrupted()) {
 				throw new InterruptedException("Script cancelled");
 			}
-
-			if (!metadata.hasLineParameter()) {
-				loadBackWithUndo(sgyFile, tempFile);
-			}
 		} finally {
-			temporaryCopyService.delete(tempFile);
+			Files.deleteIfExists(scriptPath);
 		}
 	}
 
-	private void loadBackWithUndo(SgyFile sgyFile, File tempFile) throws IOException {
-		long version = sgyFile.getVersion();
-		FileSnapshot<?> snapshot = sgyFile instanceof TraceFile traceFile
-				? traceFile.createSnapshotWithTraces()
-				: sgyFile.createSnapshot();
-		try {
-			temporaryCopyService.loadBack(sgyFile, tempFile);
-		} finally {
-			if (sgyFile.getVersion() != version) {
-				undoModel.push(UndoFrame.of(snapshot));
-			} else if (snapshot != null) {
-				snapshot.discard();
-			}
-		}
-	}
-
-	private Command buildCommand(File scriptFile, ScriptMetadata metadata,
-	                             Map<String, String> resolvedParameters, File tempFile) {
+	private Command buildCommand(Path scriptPath, Map<String, Object> parameters, File tempFile) {
 		List<String> args = new ArrayList<>();
-		args.add(scriptFile.getPath());
+		args.add("-P");
+		args.add(scriptPath.toString());
 		args.add(tempFile.getAbsolutePath());
-		appendArgs(args, metadata, resolvedParameters);
-		return pythonEnvironment.createCommand(args)
-				.withVariable("PYTHONPATH", scriptPaths.getScriptsPath().toString());
+		appendArgs(args, parameters);
+		String modulePath = scriptPaths.getUserScriptsPath() + File.pathSeparator + scriptPaths.getScriptsPath();
+		return pythonEnvironment.createCommand(args).withVariable("PYTHONPATH", modulePath);
 	}
 
-	private static void appendArgs(List<String> args, ScriptMetadata metadata, Map<String, String> values) {
-		for (Map.Entry<String, String> entry : values.entrySet()) {
+	private static void appendArgs(List<String> args, Map<String, Object> parameters) {
+		for (Map.Entry<String, Object> entry : parameters.entrySet()) {
 			String name = entry.getKey();
-			String value = entry.getValue();
-			if (metadata.isBooleanParameter(name)) {
-				if (Boolean.parseBoolean(value)) {
+			Object value = entry.getValue();
+			if (name.equals(ScriptParameter.SOURCE_PATH)) {
+				continue;
+			}
+			if (value instanceof Boolean isSet) {
+				if (isSet) {
 					args.add("--" + name);
 				}
-			} else {
-				args.add("--" + name);
-				args.add(value);
+				continue;
 			}
+			args.add("--" + name);
+			args.add(value.toString());
 		}
 	}
 }

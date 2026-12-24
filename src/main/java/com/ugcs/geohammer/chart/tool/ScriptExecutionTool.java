@@ -11,6 +11,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -32,6 +35,7 @@ import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.service.script.model.ScriptValidationException;
+import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.ReentranceGuard;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Templates;
@@ -86,6 +90,8 @@ public class ScriptExecutionTool extends FilterToolView {
 	private final AtomicBoolean isUpdatingColumns = new AtomicBoolean(false);
 
 	private final ReentranceGuard scriptsReloadGuard = new ReentranceGuard();
+
+	private final Map<SgyFile, ScriptMetadata> runningScripts = new ConcurrentHashMap<>();
 
 
 	public ScriptExecutionTool(Model model, ExecutorService executor, Status status, ScriptPreferences preferences,
@@ -251,7 +257,7 @@ public class ScriptExecutionTool extends FilterToolView {
 	}
 
 	private void refreshExecutionStatus(@Nullable SgyFile file) {
-		ScriptMetadata runningScript = scriptRunner.getRunningScript(file);
+		ScriptMetadata runningScript = file != null ? runningScripts.get(file) : null;
 		if (runningScript != null) {
             disableAndShowProgress();
 			scriptsMetadataSelector.getSelectionModel().select(runningScript);
@@ -424,28 +430,41 @@ public class ScriptExecutionTool extends FilterToolView {
 			return;
 		}
 
+		for (SgyFile file : files) {
+			runningScripts.put(file, scriptMetadata);
+		}
 		disableAndShowProgress();
 		List<String> output = new ArrayList<>();
 		Consumer<String> onOutput = line -> {
 			output.add(line);
 			// a cancelled embedded script keeps printing until it ends
-			boolean isRunning = scriptMetadata.equals(scriptRunner.getRunningScript(files.getFirst()));
+			boolean isRunning = scriptMetadata.equals(runningScripts.get(files.getFirst()));
 			if (isRunning && !line.isEmpty()) {
 				status.showMessage(line, scriptMetadata.displayName());
 			}
 		};
-		scriptRunner.submit(files, scriptMetadata, parameters, onOutput)
-				.whenComplete((result, e) -> Platform.runLater(() -> onRunFinished(scriptMetadata, files, output, e)));
+		runOnFiles(scriptMetadata, files, parameters, onOutput)
+				.whenComplete((result, e) -> Platform.runLater(() -> onRunFinished(scriptMetadata, files, output,
+						e instanceof CompletionException ? e.getCause() : e)));
+	}
+
+	private CompletableFuture<Void> runOnFiles(ScriptMetadata metadata, List<SgyFile> files,
+	                                           Map<String, String> parameters, Consumer<String> onOutput) {
+		CompletableFuture<Void> run = CompletableFuture.completedFuture(null);
+		for (SgyFile file : files) {
+			Map<String, Object> fileParameters = new HashMap<>(parameters);
+			fileParameters.put(ScriptParameter.SOURCE_PATH, Check.notNull(file.getFile()).getAbsolutePath());
+			run = run.thenCompose(result -> scriptRunner.submit(metadata, fileParameters, onOutput));
+		}
+		return run;
 	}
 
 	private void onRunFinished(ScriptMetadata metadata, List<SgyFile> files, List<String> output,
 	                           @Nullable Throwable error) {
-		// the files of the run may still be marked as running when it notifies
-		if (files.contains(selectedFile)) {
-			enableAndHideProgress();
-		} else {
-			refreshExecutionStatus(selectedFile);
+		for (SgyFile file : files) {
+			runningScripts.remove(file, metadata);
 		}
+		refreshExecutionStatus(selectedFile);
 		switch (error) {
 			case null -> status.showMessage("Script executed successfully.", metadata.displayName());
 			case CancellationException e -> status.showMessage("Script cancelled.", metadata.displayName());

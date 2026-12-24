@@ -34,6 +34,8 @@ public record ScriptParameter(
         @Nullable Boolean declaredVisible,
         @Nullable String semantic
 ) {
+    public static final String SOURCE_PATH = "source-path";
+
     public ScriptParameter {
 		name = Strings.nullToEmpty(name);
         if (Strings.isNullOrEmpty(displayName)) {

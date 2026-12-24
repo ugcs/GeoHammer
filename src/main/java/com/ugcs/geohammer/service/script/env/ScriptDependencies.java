@@ -16,10 +16,18 @@ import com.ugcs.geohammer.util.CommandExecutionException;
 import com.ugcs.geohammer.util.CommandExecutor;
 import com.ugcs.geohammer.view.status.Status;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.FileSystemUtils;
 
 @Component
 public class ScriptDependencies {
+
+	private static final Logger log = LoggerFactory.getLogger(ScriptDependencies.class);
+
+	// top-level modules that only the embedded interpreter provides: jep and the roots of Java packages
+	private static final List<String> EMBEDDED_MODULES = List.of("jep", "java", "javax", "com", "org");
 
 	private static final String MISSING_IMPORTS_PREFIX = "MISSING:";
 
@@ -56,6 +64,27 @@ public class ScriptDependencies {
 		}
 		pythonEnvironment.prepare();
 		install(scriptFile);
+	}
+
+	public void prepare(String code) throws IOException, InterruptedException, DependencyImportException {
+		Check.notNull(code);
+
+		pythonEnvironment.prepare();
+		Path directory = Files.createTempDirectory("geohammer-script-");
+		try {
+			Path codeFile = directory.resolve("script_code.py");
+			Files.writeString(codeFile, code);
+			for (String module : EMBEDDED_MODULES) {
+				Files.createFile(directory.resolve(module + ".py"));
+			}
+			install(codeFile.toFile());
+		} finally {
+			try {
+				FileSystemUtils.deleteRecursively(directory);
+			} catch (IOException e) {
+				log.warn("Cannot delete temporary folder {}", directory, e);
+			}
+		}
 	}
 
 	private void install(File scriptFile)

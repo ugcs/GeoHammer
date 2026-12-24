@@ -5,15 +5,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.csv.CsvFile;
 import com.ugcs.geohammer.service.script.ScriptRunner;
-import com.ugcs.geohammer.service.script.env.ScriptDependencies;
-import com.ugcs.geohammer.service.script.execution.JepInterpreter;
 import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
 import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.service.script.model.ScriptValidationException;
-import com.ugcs.geohammer.service.script.source.ScriptContext;
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.FileNames;
 import com.ugcs.geohammer.util.Nulls;
@@ -21,16 +18,14 @@ import com.ugcs.geohammer.util.Result;
 import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Tasks;
 import com.ugcs.geohammer.util.Templates;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
-import org.springframework.util.FileSystemUtils;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -40,8 +35,6 @@ import java.util.regex.Pattern;
 @Service
 public class ScriptService {
 
-    private static final Logger log = LoggerFactory.getLogger(ScriptService.class);
-
     private static final String PYTHON_EXTENSION = ".py";
 
     private static final String METADATA_EXTENSION = ".json";
@@ -50,24 +43,11 @@ public class ScriptService {
 
     private static final int MAX_OUTPUT_LENGTH = 20000;
 
-    private static final String CODE_DIRECTORY_PREFIX = "geohammer-script-";
-
-    // top-level modules that only the embedded interpreter provides: jep and the roots of Java packages
-    private static final List<String> EMBEDDED_MODULES = List.of("jep", "java", "javax", "com", "org");
-
-    // describes code that is not a stored script to the dependency check
-    private static final ScriptMetadata CODE_METADATA = new ScriptMetadata(
-            "script_code.py", "Script code", null, List.of(), List.of(), null, true);
-
     private final ScriptRunner scriptRunner;
 
     private final ScriptMetadataLoader scriptMetadataLoader;
 
     private final ScriptPaths scriptPaths;
-
-    private final ScriptDependencies scriptDependencies;
-
-    private final JepInterpreter jepInterpreter;
 
     // optional metadata fields that are not set are left out of the file
     private final ObjectMapper mapper = new ObjectMapper()
@@ -76,14 +56,10 @@ public class ScriptService {
     public ScriptService(
             ScriptRunner scriptRunner,
             ScriptMetadataLoader scriptMetadataLoader,
-            ScriptPaths scriptPaths,
-            ScriptDependencies scriptDependencies,
-            JepInterpreter jepInterpreter) {
+            ScriptPaths scriptPaths) {
         this.scriptRunner = Check.notNull(scriptRunner);
         this.scriptMetadataLoader = Check.notNull(scriptMetadataLoader);
         this.scriptPaths = Check.notNull(scriptPaths);
-        this.scriptDependencies = Check.notNull(scriptDependencies);
-        this.jepInterpreter = Check.notNull(jepInterpreter);
     }
 
     public List<ScriptMetadata> listScripts() throws IOException {
@@ -177,13 +153,6 @@ public class ScriptService {
                         file.getFile(),
                         script.filename()));
             }
-            ScriptMetadata runningScript = scriptRunner.getRunningScript(file);
-            if (runningScript != null) {
-                throw new IllegalStateException(String.format(
-                        "File %s is already processing by script %s",
-                        file.getFile(),
-                        runningScript.filename()));
-            }
         }
     }
 
@@ -210,59 +179,42 @@ public class ScriptService {
         checkRun(script, parameters, files);
 
         StringBuilder output = new StringBuilder();
-        Future<Void> future = scriptRunner.submit(files, script, Nulls.toEmpty(parameters),
-                line -> appendOutput(output, line));
-        Result<String> result;
+        for (SgyFile file : files) {
+            Map<String, Object> fileParameters = new HashMap<>(Nulls.toEmpty(parameters));
+            fileParameters.put(ScriptParameter.SOURCE_PATH, Check.notNull(file.getFile()).getAbsolutePath());
+            Exception error = awaitRun(scriptRunner.submit(script, fileParameters, line -> appendOutput(output, line)));
+            if (error != null) {
+                return new Result<>(getOutputTail(output), error);
+            }
+        }
+        return Result.success(getOutputTail(output));
+    }
+
+    public Result<String> runScriptCode(String code) {
+        Check.notEmpty(code, "Script code not specified");
+
+        StringBuilder output = new StringBuilder();
+        Exception error = awaitRun(scriptRunner.submit(code, Map.of(), line -> appendOutput(output, line)));
+        return new Result<>(getOutputTail(output), error);
+    }
+
+    // returns the error of a failed run
+    private static @Nullable Exception awaitRun(Future<Void> future) {
+        ScriptExecutionException error = null;
         try {
             Tasks.awaitCompletion(future);
-            result = Result.success(getOutputTail(output));
         } catch (CompletionException e) {
-            if (!(e.getCause() instanceof ScriptExecutionException error)) {
+            if (!(e.getCause() instanceof ScriptExecutionException executionError)) {
                 throw e;
             }
-            result = new Result<>(getOutputTail(output), error);
+            error = executionError;
         } finally {
             // an interruption of the calling thread cancels the run
             future.cancel(true);
         }
-        // the runner queues the reload of the changed files on the FX thread
+        // the reload of the changed file is queued on the FX thread
         Tasks.submitOnFxAndAwait(() -> {});
-        return result;
-    }
-
-    // runs code that is not a stored script inside the app, on the calling thread;
-    // the code reaches open files through the API of the context
-    public Result<String> runScriptCode(String code, ScriptContext context) throws IOException, InterruptedException {
-        Check.notEmpty(code, "Script code not specified");
-        Check.notNull(context);
-        // embedded scripts share one thread: the calling script would wait for itself
-        Check.condition(!jepInterpreter.isCalledByScript(), "Script code cannot be run from an embedded script");
-
-        StringBuilder output = new StringBuilder();
-        // a folder of its own: the dependency check writes its files next to the script
-        Path directory = Files.createTempDirectory(CODE_DIRECTORY_PREFIX);
-        try {
-            File codeFile = directory.resolve(CODE_METADATA.filename()).toFile();
-            Files.writeString(codeFile.toPath(), code);
-            // the dependency check runs outside the app, where these modules cannot be imported;
-            // it takes a module of the script folder as a local one and does not install it
-            for (String module : EMBEDDED_MODULES) {
-                Files.createFile(directory.resolve(module + PYTHON_EXTENSION));
-            }
-            scriptDependencies.prepare(CODE_METADATA, codeFile);
-            jepInterpreter.execute(code, context, line -> appendOutput(output, line));
-            return Result.success(getOutputTail(output));
-        } catch (InterruptedException e) {
-            throw e;
-        } catch (Exception e) {
-            return new Result<>(getOutputTail(output), e);
-        } finally {
-            try {
-                FileSystemUtils.deleteRecursively(directory);
-            } catch (IOException e) {
-                log.warn("Cannot delete temporary folder {}", directory, e);
-            }
-        }
+        return error;
     }
 
     private static void appendOutput(StringBuilder output, String line) {

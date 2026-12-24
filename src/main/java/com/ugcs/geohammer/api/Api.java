@@ -54,9 +54,6 @@ import com.ugcs.geohammer.service.gridding.GriddingSettings;
 import com.ugcs.geohammer.service.palette.PaletteType;
 import com.ugcs.geohammer.service.palette.SpectrumType;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
-import com.ugcs.geohammer.service.script.source.DataSource;
-import com.ugcs.geohammer.service.script.source.ScriptContext;
-import com.ugcs.geohammer.service.script.source.ScriptSource;
 import com.ugcs.geohammer.service.survey.SurveySampling;
 import com.ugcs.geohammer.service.survey.SurveyService;
 import com.ugcs.geohammer.util.Check;
@@ -343,17 +340,9 @@ public class Api {
 	}
 
 	// runs Python code that is not a stored script inside the app and waits until it finishes;
-	// the code gets the open files as sources, no parameters, and works through script_context.api()
-	public ScriptResult runScriptCode(String code) throws IOException, InterruptedException {
-		List<ScriptSource> sources = new ArrayList<>();
-		for (FileApi file : listFiles()) {
-			sources.add(new DataSource(file.getPath()));
-		}
-		// a script context cannot be built without sources
-		Check.condition(!sources.isEmpty(), "No open files to run script code on");
-
-		ScriptContext context = new ScriptContext(this, sources, Map.of());
-		Result<String> result = scriptService.runScriptCode(code, context);
+	// the code gets no parameters and works through script_context.api()
+	public ScriptResult runScriptCode(String code) {
+		Result<String> result = scriptService.runScriptCode(code);
 		return Assemblers.toScriptResult(result);
 	}
 

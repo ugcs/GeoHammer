@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ugcs.geohammer.format.csv.CsvFile;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,7 +31,7 @@ class ScriptMetadataTest {
 
 	@Test
 	void convertsValuesToDeclaredTypes() throws Exception {
-		Map<String, String> values = new HashMap<>();
+		Map<String, Object> values = new HashMap<>();
 		values.put("window", "101");
 		values.put("line", "2");
 		values.put("threshold", "5");
@@ -38,7 +39,7 @@ class ScriptMetadataTest {
 		values.put("column", "TMI");
 		values.put("mode", "exact");
 
-		Map<String, Object> params = createMetadata().parseParameters(values);
+		Map<String, Object> params = createMetadata().resolveParameters(new CsvFile(null), values);
 
 		assertEquals(101, params.get("window"));
 		assertEquals(2, params.get("line"));
@@ -50,7 +51,7 @@ class ScriptMetadataTest {
 
 	@Test
 	void emptyAndMissingValuesAreNull() throws Exception {
-		Map<String, Object> params = createMetadata().parseParameters(Map.of("order", ""));
+		Map<String, Object> params = createMetadata().resolveParameters(new CsvFile(null), Map.of("order", ""));
 
 		assertNull(params.get("order"));
 		assertNull(params.get("window"));
@@ -58,7 +59,7 @@ class ScriptMetadataTest {
 
 	@Test
 	void undeclaredValuesStayStrings() throws Exception {
-		Map<String, Object> params = createMetadata().parseParameters(Map.of("extra", "42"));
+		Map<String, Object> params = createMetadata().resolveParameters(new CsvFile(null), Map.of("extra", "42"));
 
 		assertEquals("42", params.get("extra"));
 	}

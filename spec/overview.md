@@ -90,9 +90,11 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
   user settings, templates and scripts in `~/.geohammer` (folders changed in Settings → Paths, kept on reinstall;
   a user file replaces the built-in one with the same name).
 - **Python scripts**: one bundled CPython (`assembly/python/<os>-<arch>.zip`, unpacked into `~/.geohammer/python`)
-  runs every script; no system Python is used. `ScriptRunner` runs a script on files. Scripts
-  run as a process, one undo step per changed file, or with `"embedded": true` inside the JVM through Jep, reading and
-  writing open files through `script_context.api()` (`Api`); then only the API operations add undo steps.
+  runs every script; no system Python is used. `ScriptRunner` runs a script on the open file
+  given by its `source-path` parameter and turns the script metadata into code and parameter values, the only input
+  of a `ScriptExecutor`. Scripts run as a process, one undo step per changed file, or with `"embedded": true` inside
+  the JVM through Jep, reading and writing open files through `script_context.api()` (`Api`); then only the API
+  operations add undo steps.
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in
@@ -138,10 +140,9 @@ such as `FileSummary`, `Line`, `SeriesSummary`, `SeriesStats`, `GridSummary`, `G
 such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A script is addressed by its file name:
 `Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
 files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
-`Api.runScriptCode` runs Python code that is not a stored script: it goes to `JepInterpreter` directly, not through
-`ScriptRunner`, so the run is not one undo step (every changing API call of the code is its own) and is not a task
-in the status bar; the code gets the open files as sources and no parameters. `Api.getApiReference` returns the
-reference of the API for script authors, the resource `api-reference.md`.
+`Api.runScriptCode` runs Python code that is not a stored script inside the app; every changing API call of the code is
+its own undo step and the code gets no parameters. `Api.getApiReference` returns the reference of the API for script
+authors, the resource `api-reference.md`.
 Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
 MCP tools do. Bulk numbers (series values, mark indices, GPR samples) are taken and returned as primitive arrays
 (`double[]`, `int[]`, `double[][]`), with NaN for an empty value. In a script `Api.toNdArray` turns a returned array

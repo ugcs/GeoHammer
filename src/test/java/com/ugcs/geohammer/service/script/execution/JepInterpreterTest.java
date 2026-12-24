@@ -9,7 +9,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
-import com.ugcs.geohammer.service.script.source.DataSource;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,10 +102,8 @@ class JepInterpreterTest {
 
 	@Test
 	void callFromScriptIsRecognized() throws Exception {
-		DataSource source = new DataSource("test.csv");
-
 		execute("print(script_context.params()['interpreter'].isCalledByScript())",
-				new ScriptContext(null, List.of(source), Map.of("interpreter", interpreter)));
+				new ScriptContext(null, Map.of("interpreter", interpreter)));
 
 		assertEquals(List.of("True"), output);
 		assertFalse(interpreter.isCalledByScript());
@@ -157,8 +154,7 @@ class JepInterpreterTest {
 	}
 
 	private static ScriptContext createContext() {
-		DataSource source = new DataSource("test.csv");
-		return new ScriptContext(null, List.of(source), Map.of());
+		return new ScriptContext(null, Map.of());
 	}
 
 	private void execute(String code, ScriptContext context) throws Exception {

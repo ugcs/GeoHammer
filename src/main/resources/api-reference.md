@@ -3,10 +3,10 @@
 Python code that runs inside GeoHammer works with the files open in the app through the global `script_context`:
 
 - `script_context.api()` is the API described here.
-- `script_context.sources()` lists the files a stored script was started on; each has `path()`. For code that is not
-  a stored script it lists the open files.
-- `script_context.params()` holds the parameters of a stored script by name: `params.get("window")`. It is empty for
-  code that is not a stored script.
+- `script_context.params()` holds the parameters of a stored script by name: `params.get("window")`. Its
+  `params.get("source-path")` is the path of the file the script was started on: `api.getFile(params.get("source-path"))`.
+  It is the open file itself, not a copy: a script changes it through the API and never writes to this path.
+  The parameters are empty for code that is not a stored script: such code finds the open files with `api.listFiles()`.
 
 ```python
 import numpy as np

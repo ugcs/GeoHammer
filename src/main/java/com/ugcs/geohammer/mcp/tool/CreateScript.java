@@ -67,8 +67,8 @@ public class CreateScript extends McpTool {
                 + "shown. "
                 + "To return results without changing data, print to stdout and leave the file "
                 + "unmodified; printed lines are shown to the user. A script with a LINE_INDEX parameter "
-                + "receives only the selected survey line and its output file is never loaded back "
-                + "(analysis only). Exit with a non-zero code to report a failure.");
+                + "receives the whole file and the index of the selected survey line: for CSV select "
+                + "the rows by the column with the Line semantic. Exit with a non-zero code to report a failure.");
         ObjectNode schema = McpAssemblers.objectSchema();
         McpAssemblers.addProperty(schema, "script", "string",
                 "Script file name without extension; letters, digits, underscore and dash only.");

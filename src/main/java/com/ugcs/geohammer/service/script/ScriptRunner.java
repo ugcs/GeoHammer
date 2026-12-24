@@ -1,86 +1,124 @@
 package com.ugcs.geohammer.service.script;
 
 import java.io.File;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
+import com.ugcs.geohammer.analytics.EventSender;
+import com.ugcs.geohammer.analytics.EventsFactory;
 import com.ugcs.geohammer.format.SgyFile;
-import com.ugcs.geohammer.model.Model;
+import com.ugcs.geohammer.model.FileManager;
 import com.ugcs.geohammer.service.TaskService;
-import com.ugcs.geohammer.service.script.env.DependencyImportException;
 import com.ugcs.geohammer.service.script.env.ScriptDependencies;
 import com.ugcs.geohammer.service.script.execution.EmbeddedScriptExecutor;
 import com.ugcs.geohammer.service.script.execution.ExternalScriptExecutor;
+import com.ugcs.geohammer.service.script.execution.JepInterpreter;
 import com.ugcs.geohammer.service.script.execution.ScriptExecutor;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
 import com.ugcs.geohammer.service.script.model.ScriptMetadata;
+import com.ugcs.geohammer.service.script.model.ScriptParameter;
 import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.util.CommandExecutionException;
 import com.ugcs.geohammer.util.Tasks;
-import javafx.application.Platform;
-import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ScriptRunner {
 
+	private static final String CODE_DISPLAY_NAME = "Script code";
+
 	private final ExternalScriptExecutor externalExecutor;
 
 	private final EmbeddedScriptExecutor embeddedExecutor;
+
+	private final JepInterpreter jepInterpreter;
 
 	private final ScriptDependencies dependencies;
 
 	private final ScriptPaths scriptPaths;
 
-	private final Model model;
+	private final FileManager fileManager;
 
 	private final TaskService taskService;
 
 	private final ExecutorService executor;
 
-	private final Map<SgyFile, ScriptMetadata> runningByFile = new ConcurrentHashMap<>();
+	private final EventSender eventSender;
+
+	private final EventsFactory eventsFactory;
 
 	public ScriptRunner(ExternalScriptExecutor externalExecutor, EmbeddedScriptExecutor embeddedExecutor,
-						ScriptDependencies dependencies, ScriptPaths scriptPaths, Model model,
-						TaskService taskService, ExecutorService executor) {
+						JepInterpreter jepInterpreter, ScriptDependencies dependencies, ScriptPaths scriptPaths,
+						FileManager fileManager, TaskService taskService, ExecutorService executor,
+						EventSender eventSender, EventsFactory eventsFactory) {
 		this.externalExecutor = externalExecutor;
 		this.embeddedExecutor = embeddedExecutor;
+		this.jepInterpreter = jepInterpreter;
 		this.dependencies = dependencies;
 		this.scriptPaths = scriptPaths;
-		this.model = model;
+		this.fileManager = fileManager;
 		this.taskService = taskService;
 		this.executor = executor;
+		this.eventSender = eventSender;
+		this.eventsFactory = eventsFactory;
 	}
 
-	public CompletableFuture<Void> submit(List<SgyFile> sgyFiles, ScriptMetadata metadata,
-	                                     Map<String, String> params, Consumer<String> onOutput) {
-		Check.notNull(sgyFiles);
-		Check.notNull(metadata);
-		Check.notNull(params);
+	public CompletableFuture<Void> submit(String script, Map<String, Object> parameters, Consumer<String> onOutput) {
+		Check.notNull(script);
+		Check.notNull(parameters);
 		Check.notNull(onOutput);
-		// embedded scripts share one thread: the calling script would wait for itself
-		if (metadata.embedded() && embeddedExecutor.isCalledByScript()) {
-			throw new IllegalStateException("Script '" + metadata.displayName()
-					+ "' cannot be run from an embedded script");
+		checkNotCalledByScript();
+
+		return submitRun(CODE_DISPLAY_NAME, "Running script code", () -> {
+			dependencies.prepare(script);
+			embeddedExecutor.execute(script, parameters, onOutput);
+			return null;
+		});
+	}
+
+	public CompletableFuture<Void> submit(ScriptMetadata metadata, Map<String, Object> parameters,
+	                                     Consumer<String> onOutput) {
+		Check.notNull(metadata);
+		Check.notNull(parameters);
+		Check.notNull(onOutput);
+		Object sourcePath = Check.notNull(parameters.get(ScriptParameter.SOURCE_PATH));
+		if (metadata.embedded()) {
+			checkNotCalledByScript();
 		}
 
-		List<SgyFile> files;
-		try {
-			files = markRunning(sgyFiles, metadata);
-		} catch (ScriptExecutionException e) {
-			return CompletableFuture.failedFuture(e);
-		}
+		ScriptExecutor scriptExecutor = metadata.embedded() ? embeddedExecutor : externalExecutor;
+		File source = new File(sourcePath.toString());
+		String taskName = "Running script " + metadata.displayName() + ": " + source.getName();
+		return submitRun(metadata.displayName(), taskName, () -> {
+			Path scriptPath = scriptPaths.findScriptFile(metadata.filename());
+			dependencies.prepare(metadata, scriptPath.toFile());
+			SgyFile sgyFile = fileManager.getFile(source);
+			if (sgyFile == null) {
+				throw new IllegalArgumentException("File is not open: " + source);
+			}
+			Map<String, Object> resolvedParameters = metadata.resolveParameters(sgyFile, parameters);
+			eventSender.send(eventsFactory.createScriptExecutionStartedEvent(metadata.filename()));
+			scriptExecutor.execute(Files.readString(scriptPath), resolvedParameters, onOutput);
+			return null;
+		});
+	}
+
+	// embedded scripts share one thread: the calling script would wait for itself
+	private void checkNotCalledByScript() {
+		Check.condition(!jepInterpreter.isCalledByScript(), "An embedded script cannot run another embedded script");
+	}
+
+	private CompletableFuture<Void> submitRun(String displayName, String taskName, Callable<Void> run) {
 		CompletableFuture<Void> future = Tasks.submitCompletable(executor, () -> {
 			try {
-				executeOnFiles(files, metadata, params, onOutput);
-				return null;
+				return run.call();
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 				throw new CancellationException();
@@ -89,75 +127,18 @@ public class ScriptRunner {
 				if (Thread.currentThread().isInterrupted()) {
 					throw new CancellationException();
 				}
-				if (e instanceof ScriptExecutionException scriptExecutionException) {
-					throw scriptExecutionException;
-				}
-				throw new ScriptExecutionException("Script '" + metadata.displayName() + "' failed: "
-						+ (e.getMessage() != null ? e.getMessage() : e.toString()), e);
+				throw new ScriptExecutionException(buildErrorMessage(displayName, e), e);
 			}
 		});
-		future.whenComplete((result, e) -> clearRunning(files, metadata));
-		taskService.registerTask(future, buildTaskName(metadata, files));
+		taskService.registerTask(future, taskName);
 		return future;
 	}
 
-	public @Nullable ScriptMetadata getRunningScript(@Nullable SgyFile sgyFile) {
-		return sgyFile != null ? runningByFile.get(sgyFile) : null;
-	}
-
-	private List<SgyFile> markRunning(List<SgyFile> sgyFiles, ScriptMetadata metadata) throws ScriptExecutionException {
-		List<SgyFile> files = new ArrayList<>(sgyFiles.size());
-		for (SgyFile sgyFile : sgyFiles) {
-			ScriptMetadata other = runningByFile.putIfAbsent(sgyFile, metadata);
-			if (other != null) {
-				clearRunning(files, metadata);
-				String fileName = sgyFile.getFile() != null ? " on " + sgyFile.getFile().getName() : "";
-				throw new ScriptExecutionException("Script '" + other.displayName() + "' is still running" + fileName
-						+ "; wait for it to finish and run the script again");
-			}
-			files.add(sgyFile);
+	private static String buildErrorMessage(String displayName, Exception e) {
+		if (e instanceof CommandExecutionException commandExecutionException) {
+			return "Script '" + displayName + "' failed with exit code "
+					+ commandExecutionException.getExitCode() + ".";
 		}
-		return files;
-	}
-
-	private void executeOnFiles(List<SgyFile> files, ScriptMetadata metadata, Map<String, String> params,
-								Consumer<String> onOutput)
-			throws IOException, InterruptedException, DependencyImportException, ScriptExecutionException {
-		File scriptFile = scriptPaths.findScriptFile(metadata.filename()).toFile();
-		dependencies.prepare(metadata, scriptFile);
-		ScriptExecutor scriptExecutor = metadata.embedded() ? embeddedExecutor : externalExecutor;
-		for (SgyFile sgyFile : files) {
-			if (Thread.interrupted()) {
-				throw new InterruptedException();
-			}
-			executeOnFile(scriptExecutor, sgyFile, scriptFile, metadata, params, onOutput);
-		}
-	}
-
-	private void executeOnFile(ScriptExecutor executor, SgyFile sgyFile, File scriptFile, ScriptMetadata metadata,
-							   Map<String, String> params, Consumer<String> onOutput)
-			throws InterruptedException, ScriptExecutionException {
-		long version = sgyFile.getVersion();
-		try {
-			executor.execute(sgyFile, scriptFile, metadata, params, onOutput);
-		} finally {
-			if (sgyFile.getVersion() != version) {
-				Platform.runLater(() -> model.reload(sgyFile));
-			}
-		}
-	}
-
-	private void clearRunning(List<SgyFile> files, ScriptMetadata metadata) {
-		for (SgyFile sgyFile : files) {
-			runningByFile.remove(sgyFile, metadata);
-		}
-	}
-
-	private String buildTaskName(ScriptMetadata scriptMetadata, List<SgyFile> files) {
-		String taskName = "Running script " + scriptMetadata.displayName();
-		if (files.size() == 1 && files.getFirst().getFile() != null) {
-			return taskName + ": " + files.getFirst().getFile().getName();
-		}
-		return taskName + " on " + files.size() + " files";
+		return "Script '" + displayName + "' failed: " + (e.getMessage() != null ? e.getMessage() : e.toString());
 	}
 }

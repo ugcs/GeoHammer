@@ -2,8 +2,8 @@
 Marks UXO anomaly candidates: extremes that deviate from the running median by more than the threshold, one mark per
 group of candidates closer than the minimum distance.
 
-Runs inside GeoHammer: the source of `script_context` names the processed file and its value range;
-`script_context.api()` reads and writes them.
+Runs inside GeoHammer: the `source-path` parameter names the processed file,
+`script_context.api()` reads and writes it.
 """
 
 from typing import Dict
@@ -138,7 +138,7 @@ def write_series(file, name, values):
 def main():
     params = script_context.params()
     api = script_context.api()
-    file = api.getFile(script_context.sources()[0].path())
+    file = api.getFile(params.get("source-path"))
     value_range = file.getValueRange()
     column = params.get("column")
     threshold = params.get("threshold")

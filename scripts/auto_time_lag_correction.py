@@ -2,8 +2,8 @@
 Estimates the sensor time lag from adjacent straight track segments flown in opposite directions and writes the
 shifted series to <column>_LAG.
 
-Runs inside GeoHammer: the source of `script_context` names the processed file and its value range;
-`script_context.api()` reads and writes them.
+Runs inside GeoHammer: the `source-path` parameter names the processed file,
+`script_context.api()` reads and writes it.
 """
 
 import numpy as np
@@ -340,7 +340,7 @@ def write_series(file, name, unit, values):
 def main():
     params = script_context.params()
     api = script_context.api()
-    file = api.getFile(script_context.sources()[0].path())
+    file = api.getFile(params.get("source-path"))
     value_range = file.getValueRange()
     value_col = params.get("column") or "TMI"
 

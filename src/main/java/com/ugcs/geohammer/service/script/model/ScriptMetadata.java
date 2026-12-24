@@ -3,7 +3,6 @@ package com.ugcs.geohammer.service.script.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.csv.CsvFile;
-import com.ugcs.geohammer.model.IndexRange;
 import com.ugcs.geohammer.util.Nulls;
 import com.ugcs.geohammer.util.OperatingSystemUtils;
 import com.ugcs.geohammer.util.Strings;
@@ -12,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -28,48 +26,18 @@ public record ScriptMetadata(
         @JsonProperty("embedded")
         boolean embedded
 ) {
-	public boolean hasLineParameter() {
-		return findLineParameter() != null;
-	}
-
-	@Nullable
-	public IndexRange getLineRange(SgyFile sgyFile, Map<String, String> parameters) throws ScriptValidationException {
-		Integer lineIndex = getLineIndex(parameters);
-		if (lineIndex == null) {
-			return null;
-		}
-		IndexRange lineRange = sgyFile.getLineRanges().get(lineIndex);
-		if (lineRange == null) {
-			throw new ScriptValidationException("Line " + lineIndex + " not found in the selected file");
-		}
-		return lineRange;
-	}
-
-	public Map<String, String> resolveParameters(SgyFile sgyFile, Map<String, String> parameters) {
-		Map<String, String> resolved = new LinkedHashMap<>();
+	public Map<String, Object> resolveParameters(SgyFile sgyFile, Map<String, Object> parameters) {
+		Map<String, Object> resolved = new HashMap<>(parameters);
 		for (ScriptParameter param : parameters()) {
-			String value = param.resolveValue(sgyFile, parameters.get(param.name()));
-			if (value != null) {
-				resolved.put(param.name(), value);
+			Object given = parameters.get(param.name());
+			String value = param.resolveValue(sgyFile, given != null ? given.toString() : null);
+			if (Strings.isNullOrEmpty(value)) {
+				resolved.remove(param.name());
+			} else {
+				resolved.put(param.name(), param.type().parse(value));
 			}
-		}
-		for (Map.Entry<String, String> entry : parameters.entrySet()) {
-			resolved.putIfAbsent(entry.getKey(), entry.getValue());
 		}
 		return resolved;
-	}
-
-	public Map<String, Object> parseParameters(Map<String, String> values) {
-		Map<String, Object> parsed = HashMap.newHashMap(values.size());
-		for (Map.Entry<String, String> entry : values.entrySet()) {
-			String value = entry.getValue();
-			if (Strings.isNullOrEmpty(value)) {
-				continue;
-			}
-			ScriptParameter parameter = findParameter(entry.getKey());
-			parsed.put(entry.getKey(), parameter != null ? parameter.type().parse(value) : value);
-		}
-		return Map.copyOf(parsed);
 	}
 
 	@Nullable
@@ -80,34 +48,6 @@ public record ScriptMetadata(
 			}
 		}
 		return null;
-	}
-
-	@Nullable
-	private ScriptParameter findLineParameter() {
-		for (ScriptParameter param : parameters()) {
-			if (param.type() == ScriptParameter.ParameterType.LINE_INDEX) {
-				return param;
-			}
-		}
-		return null;
-	}
-
-	@Nullable
-	private Integer getLineIndex(Map<String, String> parameters) throws ScriptValidationException {
-		ScriptParameter lineParameter = findLineParameter();
-		if (lineParameter == null) {
-			return null;
-		}
-		String value = parameters.get(lineParameter.name());
-		if (value == null || value.isBlank()) {
-			throw new ScriptValidationException(
-					"Parameter '" + lineParameter.displayName() + "' is not set");
-		}
-		try {
-			return Integer.valueOf(value.trim());
-		} catch (NumberFormatException e) {
-			throw new ScriptValidationException("Invalid line index: " + value);
-		}
 	}
 
 	public boolean appliesTo(@Nullable SgyFile file) {
@@ -137,11 +77,6 @@ public record ScriptMetadata(
 			return operatingSystems.contains("linux");
 		}
 		return false;
-	}
-
-	public boolean isBooleanParameter(String name) {
-		ScriptParameter param = findParameter(name);
-		return param != null && param.type() == ScriptParameter.ParameterType.BOOLEAN;
 	}
 
 	public void validateParameters(Map<String, String> parameters) throws ScriptValidationException {

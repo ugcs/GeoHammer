@@ -184,9 +184,9 @@ class ScriptRunnerTest {
 		return new ScriptRunner(
 				new ExternalScriptExecutor(commandExecutor, pythonEnvironment, scriptPaths,
 						mock(Loader.class), null, fileManager, null),
-				new EmbeddedScriptExecutor(jepInterpreter, mock(ObjectProvider.class)), jepInterpreter,
+				new EmbeddedScriptExecutor(jepInterpreter, mock(ObjectProvider.class)),
 				new ScriptDependencies(commandExecutor, pythonEnvironment, scriptPaths, ScriptTestSupport.IGNORED_STATUS),
-				scriptPaths, fileManager, taskService, executor, new IgnoredEvents(), new EventsFactory());
+				scriptPaths, fileManager, taskService, new IgnoredEvents(), new EventsFactory());
 	}
 
 	private static Map<String, Object> createParameters(SgyFile file) {

@@ -10,13 +10,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,13 +35,6 @@ class JepInterpreterTest {
 	void setUp() throws Exception {
 		PythonEnvironment pythonEnvironment = ScriptTestSupport.installPython();
 		interpreter = new JepInterpreter(pythonEnvironment);
-	}
-
-	@AfterEach
-	void tearDown() {
-		if (interpreter != null) {
-			interpreter.shutdown();
-		}
 	}
 
 	@Test
@@ -101,12 +92,32 @@ class JepInterpreterTest {
 	}
 
 	@Test
-	void callFromScriptIsRecognized() throws Exception {
-		execute("print(script_context.params()['interpreter'].isCalledByScript())",
-				new ScriptContext(null, Map.of("interpreter", interpreter)));
+	void scriptRunsAnotherScript() throws Exception {
+		List<String> inner = new CopyOnWriteArrayList<>();
+		Runnable runInner = () -> {
+			Thread thread = Thread.ofPlatform().start(() -> {
+				try {
+					interpreter.execute("x = 2\nprint('inner', x)", createContext(), inner::add);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			});
+			try {
+				thread.join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		};
 
-		assertEquals(List.of("True"), output);
-		assertFalse(interpreter.isCalledByScript());
+		execute("""
+				x = 1
+				print('before')
+				script_context.params()['inner'].run()
+				print('after', x)
+				""", new ScriptContext(null, Map.of("inner", runInner)));
+
+		assertEquals(List.of("before", "after 1"), output);
+		assertEquals(List.of("inner 2"), inner);
 	}
 
 	@Test
@@ -136,6 +147,64 @@ class JepInterpreterTest {
 		output.clear();
 		execute("print('again')", createContext());
 		assertEquals(List.of("again"), output);
+	}
+
+	@Test
+	void scriptsRunAtTheSameTime() throws Exception {
+		Path flag = scriptsDirectory.resolve("flag");
+		AtomicReference<Throwable> failure = new AtomicReference<>();
+		Thread running = startExecution("""
+				import os, time
+				print('started')
+				while not os.path.exists(r'%s'):
+				    time.sleep(0.01)
+				print('done')
+				""".formatted(flag), failure);
+		waitForOutput("started");
+		List<String> next = new CopyOnWriteArrayList<>();
+
+		interpreter.execute("print('second')", createContext(), next::add);
+
+		assertEquals(List.of("second"), next);
+		assertEquals(List.of("started"), output);
+		Files.createFile(flag);
+		running.join();
+		assertNull(failure.get());
+		assertEquals(List.of("started", "done"), output);
+	}
+
+	@Test
+	void threadOutputDoesNotReachAnotherScript() throws Exception {
+		Path flag = scriptsDirectory.resolve("flag");
+		Path printed = scriptsDirectory.resolve("printed");
+		AtomicReference<Throwable> failure = new AtomicReference<>();
+		Thread running = startExecution("""
+				import os, threading, time
+				def work():
+				    while not os.path.exists(r'%s'):
+				        time.sleep(0.01)
+				    print('from thread')
+				    open(r'%s', 'w').close()
+				thread = threading.Thread(target=work)
+				thread.start()
+				print('started')
+				thread.join()
+				""".formatted(flag, printed), failure);
+		waitForOutput("started");
+		List<String> next = new CopyOnWriteArrayList<>();
+
+		interpreter.execute("""
+				import os, time
+				open(r'%s', 'w').close()
+				while not os.path.exists(r'%s'):
+				    time.sleep(0.01)
+				print('second')
+				""".formatted(flag, printed), createContext(), next::add);
+		running.join();
+
+		assertNull(failure.get());
+		assertEquals(List.of("second"), next);
+		assertEquals(List.of("started"), output);
 	}
 
 	// Jep keeps the Python home of its first start, so the probe goes into the shared user site

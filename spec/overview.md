@@ -102,7 +102,7 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
   - `SinglePendingExecutor` — last-wins recomputation (grids, projections).
   - Map layers render to AWT `BufferedImage` on their own render queue thread; the map composes frames and repaints on
     the FX pulse via `PaintLimiter`.
-  - One platform thread `jep` runs embedded scripts one at a time.
+  - Every script run has its own platform thread; scripts can run at the same time and run other scripts.
   - MCP requests run on virtual threads and hop to the FX thread only for UI work.
 
 # Events

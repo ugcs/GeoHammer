@@ -6,6 +6,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -24,9 +25,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PythonEnvironmentTest {
 
-	private static final String PYTHON_ENTRY = "bin/python3.14";
+	private static final PythonEnvironment.Os CURRENT_OS = PythonEnvironment.Os.current();
 
-	private static final String JEP_ENTRY = "lib/python3.14/site-packages/jep/libjep.jnilib";
+	private static final String PLATFORM = CURRENT_OS.name().toLowerCase(Locale.ROOT) + "-aarch64";
+
+	private static final String PYTHON_ENTRY = switch (CURRENT_OS) {
+		case MACOS, LINUX -> "bin/python3.14";
+		case WINDOWS -> "python.exe";
+	};
+
+	private static final String JEP_ENTRY = switch (CURRENT_OS) {
+		case MACOS -> "lib/python3.14/site-packages/jep/libjep.jnilib";
+		case LINUX -> "lib/python3.14/site-packages/jep/libjep.so";
+		case WINDOWS -> "Lib/site-packages/jep/jep.dll";
+	};
 
 	private final Status status = ScriptTestSupport.IGNORED_STATUS;
 
@@ -94,7 +106,7 @@ class PythonEnvironmentTest {
 
 		assertThrows(IOException.class, python::prepare);
 
-		assertFalse(Files.exists(directory.resolve("user/macos-aarch64/escaped.txt")));
+		assertFalse(Files.exists(directory.resolve("user").resolve(PLATFORM).resolve("escaped.txt")));
 	}
 
 	@Test
@@ -124,16 +136,16 @@ class PythonEnvironmentTest {
 
 		FileNotFoundException e = assertThrows(FileNotFoundException.class, python::prepare);
 
-		assertTrue(e.getMessage().contains("macos-aarch64.zip"));
+		assertTrue(e.getMessage().contains(PLATFORM + ".zip"));
 	}
 
 	private PythonEnvironment createPython() {
-		return new PythonEnvironment(directory.resolve("app"), directory.resolve("user"), PythonEnvironment.Os.MACOS,
-				"aarch64", status);
+		return new PythonEnvironment(directory.resolve("app"), directory.resolve("user"), CURRENT_OS, "aarch64",
+				status);
 	}
 
 	private void writeArchive(Map<String, String> entries) throws IOException {
-		Path archive = directory.resolve("app/macos-aarch64.zip");
+		Path archive = directory.resolve("app").resolve(PLATFORM + ".zip");
 		Files.createDirectories(archive.getParent());
 		try (OutputStream out = Files.newOutputStream(archive); ZipOutputStream zip = new ZipOutputStream(out)) {
 			for (Map.Entry<String, String> entry : entries.entrySet()) {

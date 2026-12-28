@@ -107,6 +107,10 @@ public class PythonEnvironment {
 		};
 	}
 
+	public Path getWindowsPythonLibrary() {
+		return home.resolve("python" + PYTHON_VERSION.replace(".", "") + ".dll");
+	}
+
 	public Path getUserSitePackages() {
 		return os == Os.WINDOWS
 				? userBase.resolve("Python" + PYTHON_VERSION.replace(".", "")).resolve("site-packages")

@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
 import com.ugcs.geohammer.util.Check;
+import com.ugcs.geohammer.util.OperatingSystemUtils;
 import jep.JepConfig;
 import jep.JepException;
 import jep.MainInterpreter;
@@ -55,6 +56,10 @@ public class JepInterpreter {
 			return;
 		}
 		log.info("Starting embedded Python from {}", pythonEnvironment.getHome());
+		if (OperatingSystemUtils.isWindows()) {
+			// Windows does not search the Python home for the library that jep.dll depends on
+			System.load(pythonEnvironment.getWindowsPythonLibrary().toString());
+		}
 		MainInterpreter.setJepLibraryPath(pythonEnvironment.getJepLibrary().toString());
 		MainInterpreter.setInitParams(PyConfig.python()
 				.setHome(pythonEnvironment.getHome().toString())

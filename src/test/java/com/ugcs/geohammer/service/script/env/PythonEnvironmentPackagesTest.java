@@ -32,8 +32,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 // unpacks the archive and installs packages into a temporary user folder; installing numpy needs network
 class PythonEnvironmentPackagesTest {
 
-	private static final Path PYTHON = Path.of("assembly/python");
-
 	private static final Path SCRIPTS = Path.of("scripts");
 
 	private static final ScriptMetadata METADATA = new ScriptMetadata("probe.py", "Probe", null, List.of(), List.of(),
@@ -50,8 +48,7 @@ class PythonEnvironmentPackagesTest {
 
 	@BeforeEach
 	void setUp() throws Exception {
-		pythonEnvironment = new PythonEnvironment(PYTHON.toAbsolutePath(), directory.resolve("user"),
-				ScriptTestSupport.IGNORED_STATUS);
+		pythonEnvironment = new PythonEnvironment(directory.resolve("user"), ScriptTestSupport.IGNORED_STATUS);
 		ScriptTestSupport.prepareOrSkip(pythonEnvironment);
 		commandExecutor = new CommandExecutor(executor);
 	}
@@ -91,8 +88,7 @@ class PythonEnvironmentPackagesTest {
 
 		createDependencies(pythonEnvironment).prepare(METADATA, script);
 
-		PythonEnvironment otherUser = new PythonEnvironment(PYTHON.toAbsolutePath(), directory.resolve("other"),
-				ScriptTestSupport.IGNORED_STATUS);
+		PythonEnvironment otherUser = new PythonEnvironment(directory.resolve("other"), ScriptTestSupport.IGNORED_STATUS);
 		otherUser.prepare();
 		assertThrows(DependencyImportException.class,
 				() -> createDependencies(otherUser).prepare(METADATA, script));

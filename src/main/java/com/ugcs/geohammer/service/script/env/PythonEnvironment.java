@@ -12,25 +12,25 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 
 import com.ugcs.geohammer.util.Check;
 import com.ugcs.geohammer.util.Command;
 import com.ugcs.geohammer.util.OperatingSystemUtils;
-import com.ugcs.geohammer.util.Resources;
 import com.ugcs.geohammer.util.UserPaths;
 import com.ugcs.geohammer.view.status.Status;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.FileSystemUtils;
 
@@ -39,7 +39,7 @@ public class PythonEnvironment {
 
 	private static final Logger log = LoggerFactory.getLogger(PythonEnvironment.class);
 
-	private static final String ARCHIVE_DIRECTORY = "assembly/python";
+	private static final String ARCHIVE_DIRECTORY = "python/";
 
 	private static final String PYTHON_DIRECTORY = "python";
 
@@ -49,7 +49,7 @@ public class PythonEnvironment {
 
 	private static final String PYTHON_VERSION = "3.14";
 
-	private final Path archive;
+	private final Resource archive;
 
 	private final Path home;
 
@@ -65,24 +65,23 @@ public class PythonEnvironment {
 
 	@Autowired
 	public PythonEnvironment(Status status) {
-		this(Resources.resolvePath(ARCHIVE_DIRECTORY).toAbsolutePath(),
-				UserPaths.GEOHAMMER_PATH.resolve(PYTHON_DIRECTORY), status);
+		this(UserPaths.GEOHAMMER_PATH.resolve(PYTHON_DIRECTORY), status);
 	}
 
-	public PythonEnvironment(Path archiveDirectory, Path userPythonDirectory, Status status) {
-		this(archiveDirectory, userPythonDirectory, Os.current(), currentArch(), status);
+	public PythonEnvironment(Path userPythonDirectory, Status status) {
+		this(new ClassPathResource(ARCHIVE_DIRECTORY + getPlatform(Os.current(), currentArch()) + ".zip"),
+				userPythonDirectory, Os.current(), currentArch(), status);
 	}
 
-	public PythonEnvironment(Path archiveDirectory, Path userPythonDirectory, Os os, String arch, Status status) {
-		Check.notNull(archiveDirectory);
+	public PythonEnvironment(Resource archive, Path userPythonDirectory, Os os, String arch, Status status) {
+		Check.notNull(archive);
 		Check.notNull(userPythonDirectory);
 		Check.notNull(os);
 		Check.notEmpty(arch);
 		Check.notNull(status);
 
-		String platform = os.folderName + "-" + arch;
-		this.archive = archiveDirectory.resolve(platform + ".zip");
-		this.userBase = userPythonDirectory.resolve(platform);
+		this.archive = archive;
+		this.userBase = userPythonDirectory.resolve(getPlatform(os, arch));
 		this.home = userBase.resolve(RUNTIME_DIRECTORY);
 		this.os = os;
 		this.status = status;
@@ -138,7 +137,7 @@ public class PythonEnvironment {
 			if (prepared) {
 				return;
 			}
-			if (!Files.isRegularFile(archive)) {
+			if (!archive.exists()) {
 				throw new FileNotFoundException("Bundled Python archive not found: " + archive);
 			}
 			String checksum = computeChecksum(archive);
@@ -184,8 +183,8 @@ public class PythonEnvironment {
 
 	private void extract(Path directory) throws IOException {
 		Path root = directory.toAbsolutePath().normalize();
-		try (ZipFile zip = new ZipFile(archive.toFile())) {
-			for (ZipEntry entry : Collections.list(zip.entries())) {
+		try (ZipInputStream zip = new ZipInputStream(archive.getInputStream())) {
+			for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
 				Path target = root.resolve(entry.getName()).normalize();
 				if (!target.startsWith(root) || target.equals(root)) {
 					throw new IOException("Bundled Python archive entry is outside the folder: " + entry.getName());
@@ -195,9 +194,7 @@ public class PythonEnvironment {
 					continue;
 				}
 				Files.createDirectories(target.getParent());
-				try (InputStream in = zip.getInputStream(entry)) {
-					Files.copy(in, target);
-				}
+				Files.copy(zip, target);
 			}
 		}
 	}
@@ -215,17 +212,21 @@ public class PythonEnvironment {
 		}
 	}
 
-	private static String computeChecksum(Path path) throws IOException {
+	private static String computeChecksum(Resource resource) throws IOException {
 		MessageDigest digest;
 		try {
 			digest = MessageDigest.getInstance("SHA-256");
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
 		}
-		try (InputStream in = new DigestInputStream(Files.newInputStream(path), digest)) {
+		try (InputStream in = new DigestInputStream(resource.getInputStream(), digest)) {
 			in.transferTo(OutputStream.nullOutputStream());
 		}
 		return HexFormat.of().formatHex(digest.digest());
+	}
+
+	private static String getPlatform(Os os, String arch) {
+		return os.folderName + "-" + arch;
 	}
 
 	private static String currentArch() {

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.FileSystemResource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -140,12 +141,16 @@ class PythonEnvironmentTest {
 	}
 
 	private PythonEnvironment createPython() {
-		return new PythonEnvironment(directory.resolve("app"), directory.resolve("user"), CURRENT_OS, "aarch64",
-				status);
+		return new PythonEnvironment(new FileSystemResource(getArchive()), directory.resolve("user"), CURRENT_OS,
+				"aarch64", status);
+	}
+
+	private Path getArchive() {
+		return directory.resolve("app").resolve(PLATFORM + ".zip");
 	}
 
 	private void writeArchive(Map<String, String> entries) throws IOException {
-		Path archive = directory.resolve("app").resolve(PLATFORM + ".zip");
+		Path archive = getArchive();
 		Files.createDirectories(archive.getParent());
 		try (OutputStream out = Files.newOutputStream(archive); ZipOutputStream zip = new ZipOutputStream(out)) {
 			for (Map.Entry<String, String> entry : entries.entrySet()) {

@@ -24,13 +24,6 @@
             <outputDirectory>/scripts</outputDirectory>
         </fileSet>
         <fileSet>
-            <directory>${project.basedir}/assembly/python</directory>
-            <includes>
-                <include>${platform.suffix}.zip</include>
-            </includes>
-            <outputDirectory>/assembly/python</outputDirectory>
-        </fileSet>
-        <fileSet>
             <directory>${project.basedir}/data</directory>
             <useDefaultExcludes>false</useDefaultExcludes>
             <outputDirectory>/data</outputDirectory>

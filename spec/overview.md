@@ -89,12 +89,10 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
 - **Folders**: built-in `templates/`, `scripts/` and demo `data/` next to the app (working dir first, then the jar);
   user settings, templates and scripts in `~/.geohammer` (folders changed in Settings → Paths, kept on reinstall;
   a user file replaces the built-in one with the same name).
-- **Python scripts**: one bundled CPython (`assembly/python/<os>-<arch>.zip`, unpacked into `~/.geohammer/python`)
-  runs every script; no system Python is used. `ScriptRunner` runs a script on the open file
-  given by its `source-path` parameter and turns the script metadata into code and parameter values, the only input
-  of a `ScriptExecutor`. Scripts run as a process, one undo step per changed file, or with `"embedded": true` inside
-  the JVM through Jep, reading and writing open files through `script_context.api()` (`Api`); then only the API
-  operations add undo steps.
+- **Python scripts**: a bundled CPython, unpacked from the jar into `~/.geohammer/python` on the first run, runs every
+  script; no system Python is used. A script runs as a separate process, one undo step per changed file, or with
+  `"embedded": true` inside the JVM through Jep, reading and writing open files through `script_context.api()` (`Api`);
+  then only the API operations add undo steps.
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in

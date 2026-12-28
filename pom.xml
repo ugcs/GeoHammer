@@ -86,6 +86,15 @@
         		<filtering>false</filtering>
         		<directory>src/main/resources</directory>
     		</resource>
+    		<!-- bundled Python of the current platform -->
+    		<resource>
+        		<filtering>false</filtering>
+        		<directory>assembly/${platform.os}/python</directory>
+        		<includes>
+            		<include>${platform.suffix}.zip</include>
+        		</includes>
+        		<targetPath>python</targetPath>
+    		</resource>
 		</resources>
 		<finalName>${project.artifactId}</finalName>
 		<plugins>
@@ -573,6 +582,7 @@
                 <os><family>windows</family></os>
             </activation>
 			<properties>
+        		<platform.os>windows</platform.os>
         		<platform.suffix>windows-x86_64</platform.suffix>
         		<installer.dir>${project.build.directory}\installer</installer.dir>
         		<installer.input>${installer.dir}\input</installer.input>
@@ -614,13 +624,6 @@
 										<resource>
 											<directory>${project.basedir}/scripts</directory>
 											<targetPath>scripts</targetPath>
-										</resource>
-										<resource>
-											<directory>${project.basedir}/assembly/python</directory>
-											<includes>
-												<include>${platform.suffix}.zip</include>
-											</includes>
-											<targetPath>assembly/python</targetPath>
 										</resource>
 										<resource>
 											<directory>${project.basedir}/data</directory>
@@ -705,6 +708,7 @@
                 <os><family>linux</family></os>
             </activation>
 			<properties>
+        		<platform.os>linux</platform.os>
         		<platform.suffix>linux-x86_64</platform.suffix>
         		<zip.content>assembly/linux/zip.xml</zip.content>
       		</properties>
@@ -715,6 +719,7 @@
                 <os><family>mac</family></os>
             </activation>
 			<properties>
+        		<platform.os>macos</platform.os>
         		<platform.suffix>macos-aarch64</platform.suffix>
         		<zip.content>assembly/macos/zip.xml</zip.content>
 				<installer.input>${project.build.directory}/installer/input/</installer.input>
@@ -768,18 +773,6 @@
 									<executable>cp</executable>
 									<arguments>
 										<argument>-r</argument><argument>scripts</argument><argument>${installer.input}</argument>
-									</arguments>
-								</configuration>
-							</execution>
-							<execution>
-								<id>copy-python</id>
-								<phase>install</phase>
-								<goals><goal>exec</goal></goals>
-								<configuration>
-									<executable>ditto</executable>
-									<arguments>
-										<argument>assembly/python/${platform.suffix}.zip</argument>
-										<argument>${installer.input}/assembly/python/${platform.suffix}.zip</argument>
 									</arguments>
 								</configuration>
 							</execution>

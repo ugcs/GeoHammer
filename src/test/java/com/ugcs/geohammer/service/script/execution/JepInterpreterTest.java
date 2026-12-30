@@ -1,15 +1,22 @@
 package com.ugcs.geohammer.service.script.execution;
 
+import java.io.IOException;
+import java.lang.reflect.Array;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import com.ugcs.geohammer.api.domain.ScriptParameter;
+import com.ugcs.geohammer.api.domain.ScriptSchema;
 import com.ugcs.geohammer.service.script.env.PythonEnvironment;
 import com.ugcs.geohammer.service.script.source.ScriptContext;
+import jep.NDArray;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -121,6 +128,120 @@ class JepInterpreterTest {
 	}
 
 	@Test
+	void pythonFunctionIsPassedAsCallable() throws Exception {
+		execute("print(script_context.params()['caller'].call(lambda: 'called'))",
+				new ScriptContext(null, Map.of("caller", new Caller())));
+
+		assertEquals(List.of("called"), output);
+	}
+
+	@Test
+	void pythonListIsPassedAsJavaList() throws Exception {
+		execute("print(script_context.params()['converter'].getTypes([1, 2.5, 'a', True, None]))",
+				new ScriptContext(null, Map.of("converter", new Converter())));
+
+		assertEquals(List.of("Long, Double, String, Boolean, null"), output);
+	}
+
+	@Test
+	void pythonDictIsPassedAsJavaMap() throws Exception {
+		execute("print(script_context.params()['converter'].getValue({'window': '5'}, 'window'))",
+				new ScriptContext(null, Map.of("converter", new Converter())));
+
+		assertEquals(List.of("5"), output);
+	}
+
+	@Test
+	void javaListAndMapAreReadAsPythonCollections() throws Exception {
+		execute("""
+				converter = script_context.params()['converter']
+				names = converter.getNames()
+				print(len(names), names[0], 'b' in names, [name for name in names])
+				values = converter.getValues()
+				print(values['window'], values.get('window'), values.get('missing'), 'window' in values)
+				""", new ScriptContext(null, Map.of("converter", new Converter())));
+
+		assertEquals(List.of("2 a True ['a', 'b']", "5 5 None True"), output);
+	}
+
+	@Test
+	void javaByteArrayIsTurnedIntoPythonBytesThroughNumpy() throws Exception {
+		execute("""
+				converter = script_context.params()['converter']
+				image = converter.getBytes()
+				print(image[0])
+				try:
+				    bytes(image)
+				except ValueError:
+				    print('signed')
+				array = converter.toNdArray(image)
+				print(array.dtype, array.tobytes())
+				""", new ScriptContext(null, Map.of("converter", new Converter())));
+
+		assertEquals(List.of("-119", "signed", "int8 b'\\x89PNG'"), output);
+	}
+
+	@Test
+	void numpyArrayOfJavaArrayIsCopy() throws Exception {
+		execute("""
+				converter = script_context.params()['converter']
+				array = converter.toNdArray(converter.getNumbers())
+				array[0] = 9
+				print(array.dtype, converter.getNumbers()[0])
+				""", new ScriptContext(null, Map.of("converter", new Converter())));
+
+		assertEquals(List.of("float64 1.5"), output);
+	}
+
+	@Test
+	void recordIsCreatedByItsConstructor() throws Exception {
+		AtomicReference<Object> created = new AtomicReference<>();
+
+		execute("""
+				from com.ugcs.geohammer.api.domain import ScriptParameter, ScriptSchema
+
+				window = ScriptParameter("window", "Window", None, "INTEGER", True, "5", None, 1.0, None, None, None)
+				schema = ScriptSchema("mark_peaks", "Mark peaks", None, ["csv"], None, [window], True)
+				script_context.params()['created'].set(schema)
+				""", new ScriptContext(null, Map.of("created", created)));
+
+		assertEquals(new ScriptSchema("mark_peaks", "Mark peaks", null, List.of("csv"), null, List.of(
+				new ScriptParameter("window", "Window", null, "INTEGER", true, "5", null, 1.0, null, null, null)),
+				true), created.get());
+	}
+
+	@Test
+	void globalsOfRunAreNotKeptForNextRun() throws Exception {
+		execute("kept = 1", createContext());
+		execute("print('kept' in globals())", createContext());
+
+		assertEquals(List.of("False"), output);
+	}
+
+	@Test
+	void javaExceptionIsRaisedAsMatchingPythonException() throws Exception {
+		execute("""
+				params = script_context.params()
+				for name in ['argument', 'index', 'io', 'state']:
+				    try:
+				        params['caller'].call(params[name])
+				    except Exception as e:
+				        print(name, type(e).__name__, e)
+				""", new ScriptContext(null, Map.of(
+				"caller", new Caller(),
+				"argument", createFailingTask(new IllegalArgumentException("bad")),
+				"index", createFailingTask(new IndexOutOfBoundsException("bad")),
+				"io", createFailingTask(new IOException("bad")),
+				"state", createFailingTask(new IllegalStateException("bad")))));
+
+		assertEquals(List.of(
+				"argument ValueError java.lang.IllegalArgumentException: bad",
+				"index IndexError java.lang.IndexOutOfBoundsException: bad",
+				"io OSError java.io.IOException: bad",
+				"state RuntimeError java.lang.IllegalStateException: bad"), output);
+	}
+
+	@Test
 	void exceptionFailsRunWithPythonMessage() {
 		IllegalStateException e = assertThrows(IllegalStateException.class,
 				() -> execute("x = 1\nraise ValueError('window too large')", createContext()));
@@ -226,6 +347,12 @@ class JepInterpreterTest {
 		return new ScriptContext(null, Map.of());
 	}
 
+	private static Callable<Object> createFailingTask(Exception failure) {
+		return () -> {
+			throw failure;
+		};
+	}
+
 	private void execute(String code, ScriptContext context) throws Exception {
 		interpreter.execute(code, context, output::add);
 	}
@@ -246,6 +373,50 @@ class JepInterpreterTest {
 		while (!output.contains(line)) {
 			assertTrue(System.nanoTime() < deadline, "no output: " + line);
 			Thread.sleep(10);
+		}
+	}
+
+	public static class Caller {
+
+		public <V> V call(Callable<V> task) throws Exception {
+			return task.call();
+		}
+	}
+
+	public static class Converter {
+
+		private final double[] numbers = {1.5, 2.5};
+
+		public String getTypes(List<Object> items) {
+			List<String> types = new ArrayList<>(items.size());
+			for (Object item : items) {
+				types.add(item != null ? item.getClass().getSimpleName() : "null");
+			}
+			return String.join(", ", types);
+		}
+
+		public String getValue(Map<String, String> values, String key) {
+			return values.get(key);
+		}
+
+		public List<String> getNames() {
+			return List.of("a", "b");
+		}
+
+		public Map<String, String> getValues() {
+			return Map.of("window", "5");
+		}
+
+		public byte[] getBytes() {
+			return new byte[] {(byte) 0x89, 'P', 'N', 'G'};
+		}
+
+		public double[] getNumbers() {
+			return numbers;
+		}
+
+		public NDArray<Object> toNdArray(Object data) {
+			return new NDArray<>(data, Array.getLength(data));
 		}
 	}
 }

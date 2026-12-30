@@ -28,7 +28,7 @@ public class CropToRanges extends McpTool {
     public ObjectNode buildSchema() {
         ObjectNode tool = McpAssemblers.descriptor(getName(),
                 "Keep only the given value index ranges of an open file; each range becomes a survey line, all "
-                + "other values (turns, warm-up) are removed. Single atomic operation with one undo step. Ranges "
+                + "other values (turns, warm-up) are removed. Single atomic operation with one undo frame. Ranges "
                 + "are [start, end) pairs in ascending order without overlaps; for a GPR file a value index is a "
                 + "trace index. Returns the summary of the file after the change, the same as "
                 + "{{get_file_summary}}; see the resulting lines with {{list_lines}}.");

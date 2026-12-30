@@ -3,6 +3,8 @@ package com.ugcs.geohammer.api;
 import com.ugcs.geohammer.api.domain.FileSampling;
 import com.ugcs.geohammer.api.domain.FileSummary;
 import com.ugcs.geohammer.api.domain.FileType;
+import com.ugcs.geohammer.api.domain.GeoBounds;
+import com.ugcs.geohammer.api.domain.GeoPoint;
 import com.ugcs.geohammer.api.domain.GridFilter;
 import com.ugcs.geohammer.api.domain.GridParams;
 import com.ugcs.geohammer.api.domain.GridSummary;
@@ -129,14 +131,14 @@ class AssemblersTest {
     }
 
     @Test
-    void toFileSampling_surveySampling_returnsItsTimeRangeAndRates() {
-        Instant startTime = Instant.ofEpochSecond(100);
+    void toFileSampling_surveySampling_returnsItsTimeRangeInSecondsAndRates() {
+        Instant startTime = Instant.ofEpochMilli(100_500);
         Instant endTime = startTime.plusSeconds(2);
         SurveySampling sampling = new SurveySampling(startTime, endTime, 21, 5);
 
         FileSampling fileSampling = Assemblers.toFileSampling(sampling);
 
-        assertEquals(new FileSampling(startTime, endTime, sampling.sampleRate(), sampling.positionRate(),
+        assertEquals(new FileSampling(100.5, 102.5, sampling.sampleRate(), sampling.positionRate(),
                 sampling.samplesPerPosition()), fileSampling);
     }
 
@@ -181,13 +183,14 @@ class AssemblersTest {
     }
 
     @Test
-    void toGridSummary_gridOfThreeByTwoCells_returnsParamsAndSize() {
+    void toGridSummary_gridOfThreeByTwoCells_returnsParamsSizeAndBounds() {
         GriddingResult result = new GriddingResult("TMI", new float[3][2],
-                new LatLon(0, 0), new LatLon(1, 1), new GriddingParams(0.5, 2.0), false);
+                new LatLon(56.5, 24.25), new LatLon(57, 25), new GriddingParams(0.5, 2.0), false);
 
         GridSummary summary = Assemblers.toGridSummary(result);
 
-        assertEquals(new GridSummary("TMI", new GridParams(0.5, 2.0), 3, 2), summary);
+        assertEquals(new GridSummary("TMI", new GridParams(0.5, 2.0), 3, 2,
+                new GeoBounds(new GeoPoint(56.5, 24.25), new GeoPoint(57, 25))), summary);
     }
 
     @Test
@@ -243,19 +246,19 @@ class AssemblersTest {
     }
 
     @Test
-    void toScriptSchema_script_returnsItsParameters() {
+    void toScriptSchema_embeddedScript_returnsItsParameters() {
         com.ugcs.geohammer.service.script.model.ScriptParameter window =
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
                 "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                 "10", true, null, 1.0, 100.0, null, null);
         ScriptMetadata metadata = new ScriptMetadata("smooth.py", "Smooth", "Smooths a series", List.of(window),
-                List.of("csv"), List.of("win"), false);
+                List.of("csv"), List.of("win"), true);
 
         ScriptSchema schema = Assemblers.toScriptSchema(metadata);
 
         assertEquals(new ScriptSchema("smooth.py", "Smooth", "Smooths a series", List.of("csv"), List.of("win"), List.of(
                 new ScriptParameter("window", "Window", "Window size", "INTEGER", true, "10", null, 1.0, 100.0,
-                        true, null))),
+                        true, null)), true),
                 schema);
     }
 
@@ -263,7 +266,7 @@ class AssemblersTest {
     void fromScriptSchema_schema_returnsItsMetadata() {
         ScriptSchema schema = new ScriptSchema("smooth.py", "Smooth", "Smooths a series", List.of("MagNIMBUS"),
                 List.of("win"), List.of(new ScriptParameter("window", "Window", "Window size", "integer", true, "10",
-                        null, 1.0, 100.0, null, null)));
+                        null, 1.0, 100.0, null, null)), true);
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 
@@ -271,12 +274,12 @@ class AssemblersTest {
                 new com.ugcs.geohammer.service.script.model.ScriptParameter(
                         "window", "Window", "Window size", com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType.INTEGER,
                         "10", true, null, 1.0, 100.0, null, null)),
-                List.of("MagNIMBUS"), List.of("win"), false), metadata);
+                List.of("MagNIMBUS"), List.of("win"), true), metadata);
     }
 
     @Test
     void fromScriptSchema_nameOnly_setsExtensionDisplayNameAndCsvTemplate() {
-        ScriptSchema schema = new ScriptSchema("smooth", null, null, List.of(" "), null, List.of());
+        ScriptSchema schema = new ScriptSchema("smooth", null, null, List.of(" "), null, List.of(), false);
 
         ScriptMetadata metadata = Assemblers.fromScriptSchema(schema);
 

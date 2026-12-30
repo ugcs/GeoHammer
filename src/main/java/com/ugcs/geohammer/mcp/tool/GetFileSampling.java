@@ -24,7 +24,8 @@ public class GetFileSampling extends McpTool {
     @Override
     public ObjectNode buildSchema() {
         ObjectNode tool = McpAssemblers.descriptor(getName(),
-                "Sampling of an open file in time: start_time and end_time (UTC), duration_seconds, sample_rate "
+                "Sampling of an open file in time: start_time and end_time (ISO 8601, UTC), duration_seconds, "
+                + "sample_rate "
                 + "in Hz (values per second), position_rate in Hz (position updates per second) and "
                 + "samples_per_position (values per position update). Positions usually come at a lower rate than "
                 + "values and are repeated in between: a position update is a value with a position different from "

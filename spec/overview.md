@@ -90,9 +90,9 @@ mvn checkstyle:checkstyle            # warnings only, never fails the build
   user settings, templates and scripts in `~/.geohammer` (folders changed in Settings → Paths, kept on reinstall;
   a user file replaces the built-in one with the same name).
 - **Python scripts**: a bundled CPython, unpacked from the jar into `~/.geohammer/python` on the first run, runs every
-  script; no system Python is used. A script runs as a separate process, one undo step per changed file, or with
+  script; no system Python is used. A script runs as a separate process, one undo frame per changed file, or with
   `"embedded": true` inside the JVM through Jep, reading and writing open files through `script_context.api()` (`Api`);
-  then only the API operations add undo steps.
+  then only the API operations add undo frames.
 - **Threads**:
   - FX thread — scene graph changes, chart reload, undo stack changes, publishing UI events.
   - Shared virtual-thread `ExecutorService` bean — file loading, filters, gridding, scripts. Register long tasks in
@@ -139,20 +139,37 @@ such as `FileType`, `FilterType`; `Assemblers` builds them from model classes. A
 `Api.getScript` and `Api.listScripts` return `Api.ScriptApi`, which keeps the name; its `run` runs the script on open
 files, waits until the run finishes and returns a `ScriptResult` with the output and the error of a failed run.
 `Api.runScriptCode` runs Python code that is not a stored script inside the app; every changing API call of the code is
-its own undo step and the code gets no parameters. `Api.getApiReference` returns the reference of the API for script
-authors, the resource `api-reference.md`.
+its own undo frame and the code gets no parameters. `ScriptSchema.embedded` tells whether a stored script is embedded;
+`createScript` stores what the schema says, and the MCP tool `create_script` always stores an embedded script.
+`Api.getApiReference` returns the reference of the API for script authors in Markdown. `ApiReferenceService` builds it
+from the code: names, argument names, types and optional values (`@Nullable`) are read by reflection, the texts come
+from three annotations. `@ApiDoc` is the description of an API
+class, a public method of it, an `api.domain` type or a field: one string that starts with one sentence and goes on
+after an empty line. `@ApiParam` (repeatable, names the argument) and `@ApiReturn` on a method describe an argument and
+the result; one without them is shown only in the signature. The reference is a list of types: the API classes in the
+order they are passed, then by name the types of the `api` packages that their methods and record components use. A type
+has its text, the components of a record or the constants of an enum, and its public methods by name; every overload is
+an entry of its own, by the number of arguments. The inner class `Markdown` of the service writes the document (nested
+sections, lists, blocks) and joins the lines of a text that is wrapped in the source. The `@ApiDoc` of `Api` is the
+first text of the reference and holds the rules for Python code, among them which Python exception a script catches for
+a failed call (`ValueError`, `IndexError`, `OSError` or `RuntimeError`), how the code is run (Python version, packages,
+globals, locks) and one example. The reference describes only embedded scripts: the command-line format of
+stored scripts is legacy and is described neither there nor in the MCP tool descriptions. `JepInterpreterTest` pins
+what the reference says about the conversion of Python values. No test checks the texts: that every public method,
+`@Nullable` argument, domain type and field is described is a matter of review.
 Arguments and results are strings, numbers and API-level classes, so that embedded Python scripts can call the API as
 MCP tools do. Bulk numbers (series values, mark indices, GPR samples) are taken and returned as primitive arrays
-(`double[]`, `int[]`, `double[][]`), with NaN for an empty value. In a script `Api.toNdArray` turns a returned array
+(`double[]`, `int[]`, `double[][]`), with NaN for an empty value. A time is a `double`, seconds since 1970-01-01 UTC;
+MCP tools show it as ISO 8601 text. In a script `Api.toNdArray` turns a returned array
 into a numpy array; an array argument is a Python list or a numpy array of exactly the element type (float64 for
 `double[]`, int32 for `int[]`), because Jep does not convert between dtypes.
 
 Checks and conversions are written in the API methods; logic large enough to stand apart goes to a service of the
 `api.service` package (`FileService`, `MarkService`, `SeriesService`, `CsvService`, `GprService`, `ImageService`,
-`ScriptService`), which works on model classes and is called only by `Api`. Logic shared with a control goes into a
-service outside `api`. API methods are called from any thread: a method runs its UI work on the FX thread through
-`Tasks` and waits for it, so callers never hop themselves; a method that waits for background work (`openFile`) is never
-called from the FX thread.
+`ScriptService`, `ApiReferenceService`), which works on model classes and is called only by `Api`. Logic shared with a
+control goes into a service outside `api`. API methods are called from any thread: a method runs its UI work on the FX
+thread through `Tasks` and waits for it, so callers never hop themselves; a method that waits for background work
+(`openFile`) is never called from the FX thread.
 
 Allowed calls: mcp → api, api → service, api → control (chart, map layer), control → service. Controls and services
 never call `api` or `mcp`. Toolbar buttons do not go through the API yet: they call services directly and check
@@ -191,7 +208,18 @@ app folder.
 **Add an API operation**
 Add the operation to `Api`, to `FileApi` or `SeriesApi` when it works on a file or a series; logic too large for the API
 method goes to the matching service of `api.service`. If it needs logic shared with a control, put the logic into a
-service outside `api` first. Describe an operation that a script may call in `src/main/resources/api-reference.md`.
+service outside `api` first. Describe every public method with `@ApiDoc`: one sentence, then after an empty line the
+rest, ending with what the operation fails for. Of the overloads of a name the one with the most arguments holds the
+full text; a shorter one says in its sentence what it does without the argument and refers to the full one (``See
+`getValues(range)`.``) instead of repeating it. Add an `@ApiParam` for an argument and an
+`@ApiReturn` for a result that its name and type do not describe (units, bounds). Describe a new `api.domain` type and
+every field of it.
+Mark an argument or a result that may be absent with `@Nullable` and say what its absence means; for an argument an
+`@ApiParam` is required. A description states only what the code does and does not repeat what the signature shows.
+It names a thing as the code does (the schema of a script, the semantic of a series, a locked file, an attribute of a
+record) and explains such a name once in plainer words. A fact is stated once, where the operation or the type is
+described: a description does not list what a returned type holds, says nothing of the implementation that a caller
+cannot observe, and gives no advice that follows from the rest.
 
 **Add an MCP tool**
 Extend `McpTool` (`getName`, `buildSchema`, `invoke`; override `modifiesFiles()` for writes), register it in the

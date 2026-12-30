@@ -2,10 +2,16 @@ package com.ugcs.geohammer.mcp;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.ugcs.geohammer.api.domain.FileSampling;
+import com.ugcs.geohammer.api.domain.GeoBounds;
+import com.ugcs.geohammer.api.domain.GeoPoint;
 import com.ugcs.geohammer.api.domain.GridFilter;
 import com.ugcs.geohammer.api.domain.GridParams;
 import com.ugcs.geohammer.api.domain.GridSummary;
+import com.ugcs.geohammer.api.domain.ScriptSchema;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -20,8 +26,9 @@ class McpAssemblersTest {
             = new GridFilter(-1.5, 2.5, true, false, true, "histogram", "vivid_rainbow");
 
     @Test
-    void gridSummary_grid_hasSeriesParamsAndSize() {
-        GridSummary grid = new GridSummary("TMI", new GridParams(0.5, 2.0), 30, 20);
+    void gridSummary_grid_hasSeriesParamsSizeAndBounds() {
+        GridSummary grid = new GridSummary("TMI", new GridParams(0.5, 2.0), 30, 20,
+                new GeoBounds(new GeoPoint(56.5, 24.25), new GeoPoint(57, 25)));
 
         ObjectNode node = McpAssemblers.gridSummary(grid);
 
@@ -30,6 +37,27 @@ class McpAssemblersTest {
         assertEquals(2.0, node.get("grid_params").get("blanking_distance").asDouble());
         assertEquals(30, node.get("width").asInt());
         assertEquals(20, node.get("height").asInt());
+        assertEquals(grid.bounds(), McpAssemblers.toGeoBounds(node.get("bounds")));
+    }
+
+    @Test
+    void scriptSchema_embeddedScript_isMarkedEmbedded() {
+        ScriptSchema embedded = new ScriptSchema("mark.py", "Mark", null, List.of("csv"), null, List.of(), true);
+        ScriptSchema legacy = new ScriptSchema("smooth.py", "Smooth", null, List.of("csv"), null, List.of(), false);
+
+        assertTrue(McpAssemblers.scriptSchema(embedded).get("embedded").asBoolean());
+        assertFalse(McpAssemblers.scriptSchema(legacy).get("embedded").asBoolean());
+    }
+
+    @Test
+    void fileSampling_times_areIsoTextInUtc() {
+        FileSampling sampling = new FileSampling(1_767_000_000.123, 1_767_000_010.0, 10.0, null, null);
+
+        ObjectNode node = McpAssemblers.fileSampling(sampling);
+
+        assertEquals("2025-12-29T09:20:00.123Z", node.get("start_time").asText());
+        assertEquals("2025-12-29T09:20:10Z", node.get("end_time").asText());
+        assertEquals(9.877, node.get("duration_seconds").asDouble());
     }
 
     @Test

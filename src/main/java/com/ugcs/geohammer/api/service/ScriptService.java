@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ugcs.geohammer.format.SgyFile;
 import com.ugcs.geohammer.format.csv.CsvFile;
 import com.ugcs.geohammer.service.script.ScriptRunner;
+import com.ugcs.geohammer.service.script.env.ScriptDependencies;
 import com.ugcs.geohammer.service.script.loader.ScriptMetadataLoader;
 import com.ugcs.geohammer.service.script.loader.ScriptPaths;
 import com.ugcs.geohammer.service.script.model.ScriptExecutionException;
@@ -49,6 +50,8 @@ public class ScriptService {
 
     private final ScriptPaths scriptPaths;
 
+    private final ScriptDependencies scriptDependencies;
+
     // optional metadata fields that are not set are left out of the file
     private final ObjectMapper mapper = new ObjectMapper()
             .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL);
@@ -56,10 +59,12 @@ public class ScriptService {
     public ScriptService(
             ScriptRunner scriptRunner,
             ScriptMetadataLoader scriptMetadataLoader,
-            ScriptPaths scriptPaths) {
+            ScriptPaths scriptPaths,
+            ScriptDependencies scriptDependencies) {
         this.scriptRunner = Check.notNull(scriptRunner);
         this.scriptMetadataLoader = Check.notNull(scriptMetadataLoader);
         this.scriptPaths = Check.notNull(scriptPaths);
+        this.scriptDependencies = Check.notNull(scriptDependencies);
     }
 
     public List<ScriptMetadata> listScripts() throws IOException {
@@ -129,6 +134,7 @@ public class ScriptService {
         Files.createDirectories(scriptsPath);
         Files.writeString(codeFile, code);
         Files.writeString(metadataFile, metadata);
+        scriptDependencies.removeRequirements(codeFile.toFile());
         return script;
     }
 

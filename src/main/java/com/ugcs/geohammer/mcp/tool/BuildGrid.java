@@ -33,8 +33,9 @@ public class BuildGrid extends McpTool {
                 + "of the grid (the color scale, analytic signal, smoothing and hill-shading) are optional: an "
                 + "omitted one takes its default value for the series, and the color scale spans the series values "
                 + "unless a range was saved for the series; change them later with {{set_grid_filter}}. Returns "
-                + "grid_summary (series_name, grid_params and the width and height of the grid in cells) and "
-                + "grid_filter, the display options applied. Fails for a file whose type in {{list_files}} is "
+                + "grid_summary (series_name, grid_params, the width and height of the grid in cells and bounds, "
+                + "the extent of the grid as [south, west, north, east] in degrees) and "
+                + "grid_filter, the display options applied. Makes no sense for a file whose type in {{list_files}} is "
                 + "\"gpr\".");
         ObjectNode schema = McpAssemblers.objectSchema();
         McpAssemblers.addFileProperty(schema);

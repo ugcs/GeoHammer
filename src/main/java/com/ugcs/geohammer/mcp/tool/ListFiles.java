@@ -26,7 +26,7 @@ public class ListFiles extends McpTool {
         ObjectNode tool = McpAssemblers.descriptor(getName(),
                 "List files opened in GeoHammer. Returns for each file: name, path, type, template_name (the "
                 + "format template the file was parsed with), num_values (number of values, for GPR files: "
-                + "traces), num_lines (survey lines), num_series (0 for GPR files), version (changes with every "
+                + "traces), num_lines (survey lines), num_series, version (changes with every "
                 + "modification of the file), unsaved, locked and selected (the active file of the app, see "
                 + "{{select_file}}). A locked file is in use by a call of another client: calls on it wait for "
                 + "the file and fail if it stays locked. The type is \"csv\", \"sonar\" (SVLOG) or \"nmea\" for "

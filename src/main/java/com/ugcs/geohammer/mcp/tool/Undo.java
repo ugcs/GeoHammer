@@ -38,7 +38,7 @@ public class Undo extends McpTool {
                 + "{{remove_gpr_background}}, {{run_script}} (scripts that modify the file). "
                 + "{{filter_series}}, {{add_marks}}, {{remove_marks}}, {{build_grid}} and {{set_grid_filter}} "
                 + "do NOT push an "
-                + "undo step, so calling {{undo}} after a filter reverts this client's modification made "
+                + "undo frame, so calling {{undo}} after a filter reverts this client's modification made "
                 + "before the filter (for example a preceding cut) and leaves the filtered series in place. "
                 + "Reverse a filter with {{remove_series}} instead.");
         tool.set("inputSchema", McpAssemblers.objectSchema());

@@ -28,6 +28,7 @@ import com.ugcs.geohammer.util.Strings;
 import com.ugcs.geohammer.util.Text;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -563,8 +564,8 @@ public final class McpAssemblers {
 
 	public static ObjectNode fileSampling(FileSampling fileSampling) {
 		ObjectNode node = mapper.createObjectNode();
-		node.put("start_time", fileSampling.startTime().toString());
-		node.put("end_time", fileSampling.endTime().toString());
+		node.put("start_time", toIsoTime(fileSampling.startTime()));
+		node.put("end_time", toIsoTime(fileSampling.endTime()));
 		node.put("duration_seconds", fileSampling.durationSeconds());
 		Double sampleRate = fileSampling.sampleRate();
 		if (sampleRate != null) {
@@ -687,6 +688,7 @@ public final class McpAssemblers {
 		node.set("grid_params", gridParams(gridSummary.params()));
 		node.put("width", gridSummary.width());
 		node.put("height", gridSummary.height());
+		node.set("bounds", geoBounds(gridSummary.bounds()));
 		return node;
 	}
 
@@ -716,6 +718,7 @@ public final class McpAssemblers {
 		if (!Nulls.isNullOrEmpty(scriptSchema.operatingSystems())) {
 			node.set("operating_systems", array(scriptSchema.operatingSystems()));
 		}
+		node.put("embedded", scriptSchema.embedded());
 		ArrayNode parameters = node.putArray("parameters");
 		for (ScriptParameter parameter : scriptSchema.parameters()) {
 			// hidden parameters are resolved by GeoHammer and cannot be passed
@@ -767,5 +770,19 @@ public final class McpAssemblers {
 			node.put("error", scriptResult.error());
 		}
 		return node;
+	}
+
+	// [south, west, north, east], as toGeoBounds reads it
+	private static ArrayNode geoBounds(GeoBounds geoBounds) {
+		ArrayNode node = mapper.createArrayNode();
+		node.add(geoBounds.min().latitude());
+		node.add(geoBounds.min().longitude());
+		node.add(geoBounds.max().latitude());
+		node.add(geoBounds.max().longitude());
+		return node;
+	}
+
+	private static String toIsoTime(double epochSeconds) {
+		return Instant.ofEpochMilli(Math.round(epochSeconds * 1000.0)).toString();
 	}
 }

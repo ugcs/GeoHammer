@@ -1,8 +1,16 @@
 package com.ugcs.geohammer.api.domain;
 
+import com.ugcs.geohammer.api.ApiDoc;
 import com.ugcs.geohammer.util.Check;
 
-public record GeoBounds(GeoPoint min, GeoPoint max) {
+@ApiDoc("A rectangle on the map.")
+public record GeoBounds(
+		@ApiDoc("South-west corner.")
+		GeoPoint min,
+
+		@ApiDoc("North-east corner.")
+		GeoPoint max
+) {
 
 	public GeoBounds {
 		Check.notNull(min);

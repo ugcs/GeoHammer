@@ -3,6 +3,8 @@ package com.ugcs.geohammer.api;
 import com.ugcs.geohammer.api.domain.FileSampling;
 import com.ugcs.geohammer.api.domain.FileSummary;
 import com.ugcs.geohammer.api.domain.FileType;
+import com.ugcs.geohammer.api.domain.GeoBounds;
+import com.ugcs.geohammer.api.domain.GeoPoint;
 import com.ugcs.geohammer.api.domain.GridFilter;
 import com.ugcs.geohammer.api.domain.GridParams;
 import com.ugcs.geohammer.api.domain.GridSummary;
@@ -22,6 +24,7 @@ import com.ugcs.geohammer.format.svlog.SonarFile;
 import com.ugcs.geohammer.model.Column;
 import com.ugcs.geohammer.model.ColumnSchema;
 import com.ugcs.geohammer.model.IndexRange;
+import com.ugcs.geohammer.model.LatLon;
 import com.ugcs.geohammer.model.Range;
 import com.ugcs.geohammer.model.Semantic;
 import com.ugcs.geohammer.model.template.DataMapping;
@@ -82,11 +85,7 @@ public final class Assemblers {
 			return null;
 		}
 		File source = file.getFile();
-		int numSeries = 0;
-		if (!(file instanceof TraceFile)) {
-			ColumnSchema schema = GeoData.getSchema(file.getGeoData());
-			numSeries = schema != null ? schema.numColumns() : 0;
-		}
+		ColumnSchema schema = GeoData.getSchema(file.getGeoData());
 		return new FileSummary(
 				source != null ? source.getName() : null,
 				source != null ? source.getAbsolutePath() : null,
@@ -94,7 +93,7 @@ public final class Assemblers {
 				Templates.getTemplateName(file),
 				file.numTraces(),
 				file.getLineRanges().size(),
-				numSeries,
+				schema != null ? schema.numColumns() : 0,
 				file.getVersion(),
 				file.isUnsaved(),
 				file.isLockedByOther(),
@@ -106,8 +105,8 @@ public final class Assemblers {
 			return null;
 		}
 		return new FileSampling(
-				surveySampling.startTime(),
-				surveySampling.endTime(),
+				surveySampling.startTime().toEpochMilli() /  1000.0,
+				surveySampling.endTime().toEpochMilli() /  1000.0,
 				surveySampling.sampleRate(),
 				surveySampling.positionRate(),
 				surveySampling.samplesPerPosition());
@@ -174,7 +173,14 @@ public final class Assemblers {
 				result.seriesName(),
 				toGridParams(result.params()),
 				grid.length,
-				grid.length > 0 ? grid[0].length : 0);
+				grid.length > 0 ? grid[0].length : 0,
+				new GeoBounds(
+						toGeoPoint(result.minLatLon()),
+						toGeoPoint(result.maxLatLon())));
+	}
+
+	private static GeoPoint toGeoPoint(LatLon latLon) {
+		return new GeoPoint(latLon.getLatDgr(), latLon.getLonDgr());
 	}
 
 	public static GridParams toGridParams(GriddingParams params) {
@@ -267,6 +273,18 @@ public final class Assemblers {
 		return semanticNames;
 	}
 
+	public static String toParameterTypeName(com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType parameterType) {
+		return parameterType.name();
+	}
+
+	public static List<String> toParameterTypeNames(com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType[] parameterTypes) {
+		List<String> parameterTypeNames = new ArrayList<>(parameterTypes.length);
+		for (com.ugcs.geohammer.service.script.model.ScriptParameter.ParameterType parameterType : parameterTypes) {
+			parameterTypeNames.add(toParameterTypeName(parameterType));
+		}
+		return parameterTypeNames;
+	}
+
 	public static ScriptSchema toScriptSchema(ScriptMetadata metadata) {
 		if (metadata == null) {
 			return null;
@@ -281,7 +299,8 @@ public final class Assemblers {
 				metadata.description(),
 				List.copyOf(Nulls.toEmpty(metadata.templates())),
 				metadata.operatingSystems(),
-				parameters);
+				parameters,
+				metadata.embedded());
 	}
 
 	// the file name may omit the extension; the display name defaults to the file name without
@@ -311,7 +330,7 @@ public final class Assemblers {
 			templates.add(CSV_TEMPLATE);
 		}
 		return new ScriptMetadata(fileName, displayName, schema.description(), parameters, templates,
-				schema.operatingSystems(), false);
+				schema.operatingSystems(), schema.embedded());
 	}
 
 	public static ScriptParameter toScriptParameter(com.ugcs.geohammer.service.script.model.ScriptParameter parameter) {

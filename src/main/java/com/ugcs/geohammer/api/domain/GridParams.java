@@ -1,10 +1,16 @@
 package com.ugcs.geohammer.api.domain;
 
+import com.ugcs.geohammer.api.ApiDoc;
 import com.ugcs.geohammer.util.Check;
 
+@ApiDoc("Parameters of gridding.")
 public record GridParams(
-        // meters
+        @ApiDoc("Size of a grid cell in meters, above 0.")
         double cellSize,
+
+        @ApiDoc("""
+                Distance in meters, above 0: gaps between data up to twice this wide are filled, elsewhere the grid
+                ends one cell from the data.""")
         double blankingDistance
 ) {
 

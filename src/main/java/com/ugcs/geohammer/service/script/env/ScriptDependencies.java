@@ -66,6 +66,13 @@ public class ScriptDependencies {
 		install(scriptFile);
 	}
 
+	// requirements are written once for the code a script has: new code needs them written again
+	public void removeRequirements(File scriptFile) throws IOException {
+		Check.notNull(scriptFile);
+
+		Files.deleteIfExists(requirementsGenerator.getRequirementsFile(scriptFile));
+	}
+
 	public void prepare(String code) throws IOException, InterruptedException, DependencyImportException {
 		Check.notNull(code);
 

@@ -35,40 +35,23 @@ public class CreateScript extends McpTool {
                 + "a step of a task the user did not ask to keep. If unsure whether the user wants a "
                 + "script saved, ask instead of creating one. "
                 + "\n\nScript contract. A script is <name>.py plus a generated <name>.json with the "
-                + "metadata given here (no requirements file: dependencies are detected from imports "
-                + "and installed on first run; pandas, numpy and scipy are commonly used). GeoHammer "
-                + "invokes it as: python <name>.py <file> --<param> <value> ... --<flag>. "
-                + "The first positional argument is a temporary copy of the open file: a CSV with a "
-                + "header row for CSV files (the separator is the one of the file's template, so "
-                + "detect it), a SEG-Y file for GPR files, an SVLOG file for sonar logs. Every declared "
-                + "parameter is passed as "
-                + "--<name> <value> with the parameter name used verbatim (a name like clear-marks "
-                + "becomes --clear-marks); BOOLEAN parameters are passed as a bare --<name> flag only "
-                + "when true and are absent when false, so a BOOLEAN must default to \"false\" and "
-                + "the script must treat the missing flag as off. Parse with argparse: "
-                + "parser.add_argument(\"file_path\") plus one "
-                + "add_argument(\"--<name>\") per declared parameter (action=\"store_true\" for "
-                + "BOOLEAN), so the parameter list in the metadata and the argparse options must match "
-                + "exactly. "
-                + "\n\nTo modify data, read the file, process it and write the result back to the "
-                + "same path; GeoHammer loads the result back into the app (undoable). Keep the header "
-                + "and all existing columns and add new columns rather than replacing the table, so the "
-                + "result still matches the file's template. For CSV use the shared helper: "
-                + "from script_utils import detect_separator; sep = detect_separator(args.file_path); "
-                + "df = pd.read_csv(args.file_path, sep=sep); ... "
-                + "df.to_csv(args.file_path, index=False, sep=sep). "
+                + "metadata given here (no requirements file: the packages the code imports are installed on "
+                + "the first run). The code runs inside GeoHammer, once for every file it is run on, and "
+                + "works with the open file through script_context.api(): read {{get_api_reference}} before "
+                + "writing it. script_context.params() holds the declared parameters by name and "
+                + "\"source-path\", the path of the open file of the run: "
+                + "file = script_context.api().getFile(script_context.params().get(\"source-path\")). "
+                + "A parameter value is an int for INTEGER and LINE_INDEX, a float for DOUBLE, a bool for "
+                + "BOOLEAN and a str for the rest; a parameter that has no value is not in params. "
+                + "The script reads and changes the file only through the API and never writes to the "
+                + "file on disk; every changing call is a separate undo frame in the app. "
                 + "Templates name the position and line columns differently (e.g. lat/lon), so do not "
                 + "hard-code Latitude, Longitude or Line: declare a COLUMN_NAME parameter with a "
                 + "semantic, e.g. {\"name\": \"latitude-column\", \"type\": \"COLUMN_NAME\", \"semantic\": "
-                + "\"Latitude\"}; it receives the header of that column in each processed file and is "
-                + "hidden from the user unless visible is true. To name output files after the open "
-                + "file, declare {\"name\": \"original-path\", \"type\": \"ORIGINAL_PATH\"}: it "
-                + "receives the path of the open file rather than of its temporary copy and is never "
-                + "shown. "
-                + "To return results without changing data, print to stdout and leave the file "
-                + "unmodified; printed lines are shown to the user. A script with a LINE_INDEX parameter "
-                + "receives the whole file and the index of the selected survey line: for CSV select "
-                + "the rows by the column with the Line semantic. Exit with a non-zero code to report a failure.");
+                + "\"Latitude\"}; it receives the name of that series in each processed file and is "
+                + "hidden from the user unless visible is true. "
+                + "To return results without changing data, print them: printed lines are shown to the "
+                + "user. Raise an exception to report a failure.");
         ObjectNode schema = McpAssemblers.objectSchema();
         McpAssemblers.addProperty(schema, "script", "string",
                 "Script file name without extension; letters, digits, underscore and dash only.");
@@ -77,8 +60,8 @@ public class CreateScript extends McpTool {
         McpAssemblers.addProperty(schema, "description", "string", "What the script does.");
         McpAssemblers.addProperty(schema, "code", "string", "Python source code of the script.");
         ObjectNode createParams = McpAssemblers.addProperty(schema, "parameters", "array",
-                "Declared script parameters in UI order; each one is passed to the script as the "
-                + "--name option. In the UI, COLUMN_NAME is a dropdown of the file's data columns, "
+                "Declared script parameters in UI order; the script reads each one with "
+                + "script_context.params().get(name). In the UI, COLUMN_NAME is a dropdown of the file's data columns, "
                 + "ENUM a dropdown of enum_values, LINE_INDEX a survey line selector, FOLDER_PATH a "
                 + "folder chooser that defaults to the data file's folder (use it for export "
                 + "destinations), FILE_PATH a file chooser, STRING a plain text field, "
@@ -101,7 +84,7 @@ public class CreateScript extends McpTool {
     private ObjectNode parameterSchema() {
         ObjectNode item = McpAssemblers.objectSchema();
         McpAssemblers.addProperty(item, "name", "string",
-                "Option name passed to the script as --name; letters, digits and dashes.");
+                "Name the script reads the value by; letters, digits and dashes.");
         McpAssemblers.addProperty(item, "display_name", "string", "Label shown in the UI; defaults to name.");
         McpAssemblers.addProperty(item, "description", "string", "What the parameter means.");
         McpAssemblers.addEnumProperty(item, "type", api.listScriptParameterTypes(), "Parameter type.");
@@ -118,8 +101,8 @@ public class CreateScript extends McpTool {
                 + "for semantic columns and ORIGINAL_PATH (never visible), true otherwise. A hidden "
                 + "parameter gets its default_value.");
         McpAssemblers.addEnumProperty(item, "semantic", api.listSemantics(),
-                "For COLUMN_NAME only: the column role whose header the parameter receives for each "
-                + "processed file; the role name itself when the file has no such column. Not combined "
+                "For COLUMN_NAME only: the series role whose series name the parameter receives for each "
+                + "processed file; the role name itself when the file has no such series. Not combined "
                 + "with default_value.");
         McpAssemblers.addRequired(item, "name", "type");
         item.put("additionalProperties", false);
@@ -134,7 +117,8 @@ public class CreateScript extends McpTool {
                 McpAssemblers.getString(args, "description"),
                 Nulls.toEmpty(McpAssemblers.getStrings(args, "templates")),
                 null,
-                Nulls.toEmpty(McpAssemblers.getScriptParameters(args, "parameters")));
+                Nulls.toEmpty(McpAssemblers.getScriptParameters(args, "parameters")),
+                true);
         String code = McpAssemblers.requireString(args, "code");
         boolean overwrite = McpAssemblers.getBoolean(args, "overwrite", false);
 
